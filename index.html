@@ -111,6 +111,7 @@
   .pips { display: inline-flex; gap: 3px; }
   .pips i { width: 11px; height: 2px; background: var(--rule); }
   .pips i.on { background: var(--aurora); }
+  .windows .extra { grid-column: 1 / -1; margin-top: 3px; color: var(--faint); font-size: 11.5px; }
   .note { color: var(--muted); font-size: 12.5px; margin: 10px 0 0; }
   .fine, .credit { color: var(--faint); font-size: 11.5px; line-height: 1.55; margin: 12px 0 0; }
   .credit a { color: var(--muted); text-underline-offset: 2px; }
@@ -136,8 +137,8 @@
   .legend-bar { height: 3px; background: linear-gradient(90deg, rgba(60,255,150,0.1), #3cff96 30%, #d9ff5a 60%, #ff6fd0 100%); }
   .rail-foot { margin-top: auto; padding-top: 18px; }
 
+  .dock { position: fixed; bottom: 24px; left: calc(420px + (100% - 420px) / 2); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: calc(100% - 452px); }
   .controls {
-    position: fixed; bottom: 24px; left: calc(420px + (100% - 420px) / 2); transform: translateX(-50%);
     display: flex; gap: 2px; padding: 4px; white-space: nowrap;
     background: rgba(10,13,21,0.72); border: 1px solid var(--rule); border-radius: 999px;
     backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
@@ -163,10 +164,200 @@
     .place-name { font-size: 36px; } .place-name.long { font-size: 28px; }
     .now b { font-size: 40px; }
     .picker { position: static; margin-top: 12px; }
-    .controls { left: 50%; bottom: calc(50% + 10px); }
+    .dock { left: 50%; bottom: calc(50% + 10px); max-width: calc(100% - 24px); }
     .vignette { display: none; }
   }
   @media (prefers-reduced-motion: reduce) { .scale i { transition: none; } .rail, .picker { animation: none; } }
+
+  /* Moon line in the place spotlight */
+  .moonline { display: flex; align-items: flex-start; gap: 14px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+  .moonline[hidden] { display: none; }
+  .moonline .moon-glyph { flex: none; width: 26px; height: 26px; margin-top: 1px; }
+  .moonline .moon-dark { fill: rgba(244, 241, 234, 0.06); stroke: rgba(244, 241, 234, 0.22); stroke-width: 1; }
+  .moonline .moon-lit { fill: var(--ink); opacity: 0.88; }
+  .moonline strong { display: block; color: var(--ink); font-weight: 500; }
+  .moonline span { display: block; }
+  .moonline .moon-warn { margin-top: 4px; color: var(--ink); }
+  .moonline .moon-warn[hidden] { display: none; }
+
+  /* Clouds: one line in the place spotlight */
+  .clouds-sky { display: grid; grid-template-columns: auto 1fr auto; align-items: baseline; column-gap: 10px; row-gap: 7px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--rule); }
+  .clouds-sky[hidden] { display: none; }
+  .clouds-k { font-size: 10.5px; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--faint); }
+  .clouds-v { color: var(--ink); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .clouds-src { color: var(--faint); font-size: 11px; text-align: right; }
+  .clouds-meter { grid-column: 1 / -1; position: relative; height: 2px; background: var(--rule); }
+  .clouds-meter i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--muted); transition: width 0.6s ease; }
+  @media (prefers-reduced-motion: reduce) { .clouds-meter i { transition: none; } }
+  .clouds-link { color: var(--muted); text-underline-offset: 2px; }
+  /* A fifth button in the control pill: tighten it on phones so it still fits at 390px */
+  @media (max-width: 480px) { #controls .btn { padding: 7px 8px; } #controls { max-width: 100%; overflow-x: auto; scrollbar-width: none; } }
+
+/* Time scrubber, above the control pill */
+.scrub {
+  width: min(600px, calc(100vw - 480px)); box-sizing: border-box; padding: 12px 16px 6px;
+  background: rgba(10,13,21,0.72); border: 1px solid var(--rule); border-radius: 16px;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  user-select: none; -webkit-user-select: none;
+}
+.scrub[hidden] { display: none; }
+.scrub-head { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 0 2px 8px 44px; min-height: 20px; }
+.scrub-when { display: flex; align-items: baseline; gap: 10px; min-width: 0; white-space: nowrap; }
+.scrub-time { font: 400 18px/1.1 var(--font-display); color: var(--ink); font-variant-numeric: tabular-nums; }
+.scrub-rel { font-size: 12px; color: var(--aurora); font-variant-numeric: tabular-nums; }
+.scrub-src { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; min-width: 0; }
+.scrub-kp { font-size: 12px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.scrub-kp:empty { display: none; }
+.scrub-label { font-size: 10.5px; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--faint); overflow: hidden; text-overflow: ellipsis; }
+.scrub.is-live .scrub-label { color: var(--muted); }
+.scrub.is-live .scrub-label::before { content: ""; display: inline-block; width: 5px; height: 5px; margin-right: 8px; border-radius: 50%; background: var(--aurora); transform: translateY(-1.5px); }
+
+.scrub-row { display: flex; align-items: flex-start; gap: 14px; }
+.scrub-play {
+  flex: none; width: 30px; height: 30px; margin-top: 0; display: grid; place-items: center; padding: 0;
+  background: none; border: 1px solid var(--rule); border-radius: 50%; color: var(--muted); cursor: pointer;
+  transition: border-color 0.2s, color 0.2s;
+}
+.scrub-play:hover { border-color: var(--muted); color: var(--ink); }
+.scrub-play svg { transform: translateX(0.5px); }
+.scrub-play .i-pause { display: none; }
+.scrub-play.on { border-color: var(--aurora); color: var(--aurora); }
+.scrub-play.on .i-play { display: none; }
+.scrub-play.on .i-pause { display: inline; }
+.scrub-play.on svg { transform: none; }
+
+.scrub-track { position: relative; flex: 1; min-width: 0; height: 40px; cursor: pointer; touch-action: none; }
+.scrub-bars { position: absolute; left: 0; right: 0; top: 2px; height: 11px; pointer-events: none; }
+.scrub-bars i { position: absolute; bottom: 0; background: var(--muted); opacity: 0.32; }
+.scrub-bars i.ahead { opacity: 0.16; }
+.scrub-bars i.hi { background: var(--aurora); opacity: 0.7; }
+.scrub-bars i.hi.ahead { opacity: 0.42; }
+.scrub-line { position: absolute; left: 0; right: 0; top: 15px; height: 1px; background: rgba(244,241,234,0.18); }
+.scrub-span { position: absolute; top: 14px; height: 3px; background: var(--aurora); opacity: 0.55; border-radius: 2px; }
+.scrub-ticks i { position: absolute; top: 15px; width: 1px; height: 6px; background: rgba(244,241,234,0.28); }
+.scrub-now { position: absolute; top: 11px; width: 1px; height: 9px; background: var(--aurora); transform: translateX(-0.5px); }
+.scrub-handle {
+  position: absolute; top: 15.5px; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-radius: 50%;
+  background: var(--ink); box-shadow: 0 0 0 4px rgba(4,6,11,0.55), 0 1px 10px rgba(0,0,0,0.6); cursor: grab;
+  transition: transform 0.15s, background 0.2s;
+}
+.scrub.is-live .scrub-handle { background: var(--aurora); box-shadow: 0 0 0 4px rgba(111,242,180,0.16), 0 1px 10px rgba(0,0,0,0.6); }
+.scrub-track:hover .scrub-handle, .scrub.dragging .scrub-handle { transform: scale(1.15); }
+.scrub.dragging .scrub-handle { cursor: grabbing; }
+.scrub-handle:focus { outline: none; }
+.scrub-handle:focus-visible { outline: 1px solid var(--aurora); outline-offset: 4px; }
+
+.scrub-back {
+  flex: none; margin-top: 1px; padding: 6px 12px; background: none; border: 1px solid rgba(111,242,180,0.45); border-radius: 999px;
+  color: var(--aurora); font: 500 12px var(--font-body); cursor: pointer; transition: background 0.15s;
+}
+.scrub-back:hover { background: rgba(111,242,180,0.1); }
+/* keeps its space when hidden so the track does not change length mid-drag */
+.scrub-back[hidden] { display: inline-block; visibility: hidden; }
+
+.scrub-days { position: absolute; left: 0; right: 0; top: 25px; height: 14px; pointer-events: none; }
+.scrub-days span { position: absolute; top: 0; transform: translateX(-50%); font-size: 10.5px; letter-spacing: 0.06em; color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.scrub-days b { font-weight: 500; color: var(--muted); }
+.scrub-days em { font-style: normal; }
+
+@media (prefers-reduced-motion: reduce) { .scrub-handle, .scrub-play { transition: none; } }
+@media (max-width: 760px) {
+  .scrub { width: calc(100vw - 24px); padding: 10px 12px 4px; border-radius: 14px; }
+  .scrub-head { padding-left: 0; }
+  .scrub-time { font-size: 16px; }
+  .scrub-row { gap: 10px; }
+  .scrub-days span { font-size: 10px; letter-spacing: 0.04em; }
+}
+@media (max-width: 480px) {
+  .scrub-head { flex-wrap: wrap; row-gap: 2px; }
+  .scrub-label { letter-spacing: 0.12em; }
+  .scrub-days span { letter-spacing: 0; }
+  .scrub-days em { display: none; }
+}
+
+  /* View from the ground: a quiet link in the spotlight, and a full-window sky layer */
+  .gv-open {
+    display: inline-flex; align-items: center; gap: 10px; margin-top: 18px; padding: 0 0 3px;
+    background: none; border: 0; border-bottom: 1px solid var(--rule); color: var(--muted);
+    font: 500 12.5px var(--font-body); cursor: pointer; transition: color 0.15s, border-color 0.15s;
+  }
+  .gv-open svg { color: var(--aurora); opacity: 0.8; }
+  .gv-open:hover { color: var(--ink); border-color: var(--muted); }
+  .gv-open[hidden] { display: none; }
+
+  .gv { position: fixed; inset: 0; z-index: 50; background: var(--sky); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; animation: gv-in 0.35s ease-out both; }
+  .gv[hidden] { display: none; }
+  .gv.dragging { cursor: grabbing; }
+  @keyframes gv-in { from { opacity: 0; } }
+  .gv-sky, .gv-guides { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .gv-guides { pointer-events: none; }
+
+  .gv-head {
+    position: absolute; left: 0; right: 0; top: 0; display: flex; justify-content: space-between; align-items: flex-start; gap: 20px;
+    padding: 28px 40px 72px; pointer-events: none;
+    background: linear-gradient(180deg, rgba(4,6,11,0.6) 0%, rgba(4,6,11,0.28) 55%, rgba(4,6,11,0) 100%);
+  }
+  .gv-head > div { min-width: 0; }
+  .gv-eyebrow { font-size: 10.5px; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }
+  .gv-name { margin-top: 8px; font: 400 34px/1 var(--font-display); letter-spacing: -0.01em; text-shadow: 0 1px 14px rgba(0,0,0,0.5); overflow-wrap: anywhere; }
+  .gv-meta { margin-top: 8px; font-size: 12px; color: rgba(244,241,234,0.74); font-variant-numeric: tabular-nums; text-shadow: 0 1px 10px rgba(0,0,0,0.6); }
+  .gv-close {
+    pointer-events: auto; flex: none; display: inline-flex; align-items: center; gap: 10px; padding: 0; background: none; border: 0;
+    color: var(--muted); font: 500 12.5px var(--font-body); cursor: pointer; transition: color 0.15s;
+  }
+  .gv-close i { width: 30px; height: 30px; border: 1px solid rgba(244,241,234,0.22); border-radius: 50%; display: grid; place-items: center; background: rgba(4,6,11,0.35); transition: border-color 0.15s; }
+  .gv-close:hover { color: var(--ink); }
+  .gv-close:hover i { border-color: var(--ink); }
+
+  .gv::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 240px; z-index: 1; pointer-events: none; background: linear-gradient(0deg, rgba(4,6,11,0.75), rgba(4,6,11,0)); opacity: 0; transition: opacity 0.3s; }
+  .gv.lifted::after { opacity: 1; }
+  .gv-head, .gv-foot { z-index: 2; }
+  .gv-foot { position: absolute; left: 40px; right: 40px; bottom: 26px; max-width: 640px; pointer-events: none; }
+  .gv-summary { margin: 0; font: 400 21px/1.3 var(--font-display); color: var(--ink); text-wrap: pretty; }
+  .gv-fine { margin: 10px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--faint); }
+
+  @media (max-width: 760px) {
+    .gv-head { padding: 18px 20px 56px; }
+    .gv-name { font-size: 28px; }
+    .gv-meta { font-size: 11.5px; }
+    .gv-close span { display: none; }
+    .gv-foot { left: 20px; right: 20px; bottom: 18px; }
+    .gv-summary { font-size: 17px; }
+    .gv-fine { margin-top: 8px; font-size: 11px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .gv { animation: none; } }
+
+/* Opening flight. Until the script decides whether to play it, keep the panels hidden so they
+   do not flash up and vanish again; if the script never runs they appear after a moment anyway. */
+body:not(.intro-set) .rail, body:not(.intro-set) .dock { opacity: 0; animation: intro-failsafe 0.6s 3s both; }
+@keyframes intro-failsafe { from { opacity: 0; } to { opacity: 1; } }
+
+body.intro-hold .rail, body.intro-hold .dock { opacity: 0; pointer-events: none; animation: none; }
+body.intro-hold .tag { opacity: 0 !important; }
+body.intro-hold #slot-overlay > :not(.intro-skip) { opacity: 0; pointer-events: none; }
+
+body.intro-reveal .rail { animation: intro-rail 1.3s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+body.intro-reveal .dock { animation: intro-dock 1.1s 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+body.intro-tagfade .tag { transition: opacity 0.9s 0.5s; }
+@keyframes intro-rail { from { opacity: 0; transform: translateX(-14px); } }
+@keyframes intro-dock { from { opacity: 0; translate: 0 10px; } }
+
+.intro-skip {
+  position: fixed; right: 26px; bottom: 26px; z-index: 20;
+  padding: 6px 2px; background: none; border: 0; cursor: pointer;
+  color: var(--faint); font: 500 10.5px var(--font-body); letter-spacing: 0.18em; text-transform: uppercase;
+  animation: intro-skip-in 0.8s 0.8s ease-out both; transition: color 0.2s, opacity 0.4s;
+}
+.intro-skip:hover { color: var(--ink); }
+.intro-skip.gone { opacity: 0; pointer-events: none; }
+@keyframes intro-skip-in { from { opacity: 0; } }
+
+@media (max-width: 760px) {
+  body.intro-reveal .rail { animation-name: intro-sheet; }
+  @keyframes intro-sheet { from { opacity: 0; transform: translateY(18px); } }
+  .intro-skip { right: 18px; top: 18px; bottom: auto; }
+}
+
 </style>
 </head>
 <body>
@@ -199,6 +390,7 @@
     <div class="place-country" id="placeCountry"></div>
     <div class="coords" id="placeCoords"></div>
     <div class="now"><b id="nowPct">–</b><div><strong id="nowHead">Chance overhead now</strong><span id="nowText">Waiting for the forecast…</span></div></div>
+    <div id="slot-spot"></div>
   </section>
 
   <section>
@@ -224,6 +416,7 @@
       <div><dt>Field</dt><dd><b id="swBt">–</b>nT</dd></div>
     </dl>
     <p class="note" id="swNote" hidden></p>
+    <div id="slot-conditions"></div>
   </section>
 
   <section>
@@ -237,12 +430,17 @@
   </div>
 </aside>
 
-<nav class="controls" aria-label="Globe controls">
+<div class="dock">
+<div id="slot-bottom"></div>
+<nav class="controls" id="controls" aria-label="Globe controls">
   <button class="btn" id="btnNorth" type="button">North pole</button>
   <button class="btn" id="btnSouth" type="button">South pole</button>
   <button class="btn" id="btnSpin" type="button" aria-pressed="true">Spin</button>
   <button class="btn" id="btnRefresh" type="button">Refresh</button>
 </nav>
+</div>
+
+<div id="slot-overlay"></div>
 
 <div class="tag" id="tag" hidden><b id="tagName"></b><span id="tagCoords"></span></div>
 
@@ -258,6 +456,10 @@
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 // ---------- Data sources (NOAA Space Weather Prediction Center) ----------
 const NOAA = 'https://services.swpc.noaa.gov';
@@ -282,6 +484,23 @@ const CITIES = (() => {
 const POPULAR = CITIES.filter(c => c.popular);
 
 const $ = id => document.getElementById(id);
+
+// ---------- Extension points for the feature modules in src/features ----------
+// frame(seconds, dt)  every rendered frame, before drawing
+// ready()             once, after the first forecast has loaded
+// data()              after every data refresh
+// place(place)        when the selected place changes (also once at start)
+// time(date)          when the displayed time changes (scrubbing, or each minute while live)
+// minute()            once a minute
+// windowNote(w, place) -> string | null   extra text under a viewing window row
+const HOOKS = { frame: [], ready: [], data: [], place: [], time: [], minute: [], windowNote: [] };
+function fire(name, ...args) { for (const f of HOOKS[name]) { try { f(...args); } catch (e) { console.warn('hook ' + name, e); } } }
+// The moment the globe is showing. null means live.
+let viewOverride = null;
+const viewTime = () => viewOverride || new Date();
+const isLive = () => !viewOverride;
+// Things one feature offers to the others, e.g. SHARED.moon, SHARED.clouds.
+const SHARED = {};
 const DEG = Math.PI / 180;
 
 // ---------- Geometry helpers ----------
@@ -314,13 +533,13 @@ function subsolar(date) {
 const canvas = $('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-renderer.setClearColor(0x070b1a);
+renderer.setClearColor(0x04060b);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.enablePan = false;
-controls.minDistance = 1.35;
+controls.minDistance = 1.55;
 controls.maxDistance = 7;
 controls.rotateSpeed = 0.5;
 controls.autoRotateSpeed = 0.35;
@@ -391,28 +610,73 @@ function drawEarth() {
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   return tex;
 }
+// Earth. It starts as the drawn coastline map and cross-fades to satellite imagery
+// (day side, city lights on the night side, sun glint on water) once the image files arrive.
+const earthUniforms = {
+  map: { value: drawEarth() }, dayMap: { value: null }, nightMap: { value: null }, waterMap: { value: null },
+  real: { value: 0 }, sunDir: { value: sunDir },
+};
 const earth = new THREE.Mesh(
-  new THREE.SphereGeometry(1, 128, 64),
+  new THREE.SphereGeometry(1, 160, 80),
   new THREE.ShaderMaterial({
-    uniforms: { map: { value: drawEarth() }, sunDir: { value: sunDir } },
+    uniforms: earthUniforms,
     vertexShader: `varying vec2 vUv; varying vec3 vN;
       void main(){ vUv = uv; vN = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-    fragmentShader: `uniform sampler2D map; uniform vec3 sunDir; varying vec2 vUv; varying vec3 vN;
+    fragmentShader: `uniform sampler2D map, dayMap, nightMap, waterMap; uniform float real; uniform vec3 sunDir; varying vec2 vUv; varying vec3 vN;
       void main(){
+        vec3 n = normalize(vN);
+        vec3 v = normalize(cameraPosition - n);
+        float d = dot(n, sunDir);
+        float day = smoothstep(-0.14, 0.22, d);
+        // drawn fallback
         vec3 base = texture2D(map, vUv).rgb;
-        float d = dot(normalize(vN), sunDir);
-        float day = smoothstep(-0.12, 0.2, d);
-        vec3 col = base * mix(0.55, 1.9, day) + vec3(0.03, 0.07, 0.13) * day;
-        float dusk = exp(-pow(d / 0.09, 2.0));
-        col += vec3(0.10, 0.05, 0.02) * dusk;
+        vec3 drawn = base * mix(0.55, 1.9, day) + vec3(0.03, 0.07, 0.13) * day;
+        vec3 col = drawn;
+        if (real > 0.0) {
+          vec3 dayC = texture2D(dayMap, vUv).rgb;
+          vec3 nightC = texture2D(nightMap, vUv).rgb;
+          float water = texture2D(waterMap, vUv).r;
+          // ice and cloud-white are held back so the sunlit poles do not glare
+          float lum = dot(dayC, vec3(0.3, 0.59, 0.11));
+          vec3 lit = dayC * mix(1.0, 0.5, smoothstep(0.45, 0.9, lum)) * (0.2 + 0.78 * pow(max(d, 0.0), 0.7));
+          vec3 h = normalize(v + sunDir);
+          lit += vec3(1.0, 0.93, 0.8) * pow(max(dot(n, h), 0.0), 420.0) * water * 0.14;
+          vec3 dark = dayC * vec3(0.012, 0.02, 0.04) + pow(nightC, vec3(1.9)) * vec3(2.6, 2.1, 1.4);
+          col = mix(drawn, mix(dark, lit, day), real);
+        }
+        float dusk = exp(-pow((d - 0.03) / 0.055, 2.0));
+        col += vec3(0.2, 0.08, 0.02) * dusk * mix(0.6, 0.0, real);
+        // air glow toward the limb, stronger on the sunlit side
+        float fres = pow(1.0 - max(dot(n, v), 0.0), 3.2);
+        col += vec3(0.2, 0.45, 1.0) * fres * (0.12 + 0.7 * smoothstep(-0.45, 0.35, d));
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }`,
   })
 );
 scene.add(earth);
+{
+  const loader = new THREE.TextureLoader();
+  const load = (url, srgb) => new Promise((ok, fail) => loader.load(url, t => {
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    ok(t);
+  }, undefined, fail));
+  Promise.all([load('img/earth-day.jpg', true), load('img/earth-night.jpg', true), load('img/earth-water.jpg', false)]).then(([day, night, water]) => {
+    earthUniforms.dayMap.value = day; earthUniforms.nightMap.value = night; earthUniforms.waterMap.value = water;
+    const start = performance.now();
+    const fade = () => { const k = Math.min(1, (performance.now() - start) / 1400); earthUniforms.real.value = reducedMotion ? 1 : k * k * (3 - 2 * k); if (k < 1) requestAnimationFrame(fade); };
+    fade();
+  }).catch(() => { /* no image files beside the page: keep the drawn globe */ });
+  load('img/sky.jpg', true).then(sky => {
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(90, 48, 24), new THREE.MeshBasicMaterial({ map: sky, side: THREE.BackSide, color: 0x8a93a8, depthWrite: false }));
+    dome.rotation.set(0.5, 1.2, 0.3);
+    scene.add(dome);
+  }).catch(() => {});
+}
 
-// Aurora: the OVATION grid (360 x 181, one cell per degree) as a texture on two glowing shells.
+// Aurora: the OVATION grid (360 x 181, one cell per degree) drives a stack of thin shells.
+// Stacking gives the light real height, so it reads as curtains when seen from the side.
 const GRID_W = 360, GRID_H = 181;
 const grid = new Float32Array(GRID_W * GRID_H);
 const gridPixels = new Uint8Array(GRID_W * GRID_H * 4);
@@ -421,54 +685,77 @@ auroraTex.magFilter = auroraTex.minFilter = THREE.LinearFilter;
 auroraTex.wrapS = THREE.RepeatWrapping;
 auroraTex.needsUpdate = true;
 const auroraUniforms = { data: { value: auroraTex }, time: { value: 0 } };
-function auroraShell(radius, strength) {
-  return new THREE.Mesh(
-    new THREE.SphereGeometry(radius, 180, 90),
-    new THREE.ShaderMaterial({
-      uniforms: { ...auroraUniforms, strength: { value: strength } },
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-      fragmentShader: `uniform sampler2D data; uniform float time; uniform float strength; varying vec2 vUv;
-        void main(){
-          float lon = (vUv.x - 0.5) * 360.0;
-          vec2 uv = vec2((lon + 0.5) / 360.0, (vUv.y * 180.0 + 0.5) / 181.0);
-          float p = texture2D(data, uv).r * 2.55;           // 0..1 probability
-          vec3 green = vec3(0.24, 1.0, 0.59), lime = vec3(0.85, 1.0, 0.35), pink = vec3(1.0, 0.44, 0.82);
-          vec3 col = mix(green, lime, smoothstep(0.3, 0.6, p));
-          col = mix(col, pink, smoothstep(0.6, 1.0, p));
-          float curtain = 0.9 + 0.1 * sin(lon * 1.3 + time * 1.1) * sin(lon * 0.37 - time * 0.5);
-          float a = smoothstep(0.015, 0.3, p) * curtain * strength;
-          gl_FragColor = vec4(col * a, a);
-        }`,
-    })
-  );
+const AURORA_LAYERS = 14;
+const auroraGeometry = new THREE.SphereGeometry(1, 200, 100);
+for (let i = 0; i < AURORA_LAYERS; i++) {
+  const h = i / (AURORA_LAYERS - 1);
+  const shell = new THREE.Mesh(auroraGeometry, new THREE.ShaderMaterial({
+    uniforms: { ...auroraUniforms, h: { value: h } },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `uniform sampler2D data; uniform float time, h; varying vec2 vUv;
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }
+      void main(){
+        float lon = (vUv.x - 0.5) * 360.0, lat = vUv.y * 180.0 - 90.0;
+        vec2 uv = vec2((lon + 0.5) / 360.0, (vUv.y * 180.0 + 0.5) / 181.0);
+        float p = texture2D(data, uv).r * 2.55;           // 0..1 probability
+        float base = smoothstep(0.012, 0.26, p);
+        if (base <= 0.0) discard;
+        // rays: fine structure that drifts along the oval
+        float rays = 0.62 * noise(vec2(lon * 1.5 + time * 0.22, lat * 0.3 - time * 0.04)) + 0.38 * noise(vec2(lon * 5.5 - time * 0.45, lat * 0.8));
+        float reach = 0.22 + 0.78 * rays * (0.45 + 0.55 * base);      // how high this ray climbs
+        float body = base * (1.0 - smoothstep(reach * 0.55, reach, h));
+        float a = body * mix(1.0, 0.3, h) * (0.45 + 0.9 * rays) * 0.36;
+        vec3 low = mix(vec3(0.1, 1.0, 0.42), vec3(0.75, 1.0, 0.25), smoothstep(0.3, 0.6, p));
+        low = mix(low, vec3(1.0, 0.3, 0.7), smoothstep(0.6, 1.0, p));
+        vec3 col = mix(low, vec3(0.42, 0.2, 1.0), smoothstep(0.3, 1.0, h));
+        gl_FragColor = vec4(pow(col, vec3(1.7)) * a, a);
+      }`,
+  }));
+  shell.scale.setScalar(1.008 + h * 0.07);
+  scene.add(shell);
 }
-scene.add(auroraShell(1.012, 0.95), auroraShell(1.03, 0.4));
 
-// Atmosphere rim
+// Atmosphere halo beyond the limb, brighter where the sun lights the air
 scene.add(new THREE.Mesh(
-  new THREE.SphereGeometry(1.16, 64, 32),
+  new THREE.SphereGeometry(1.2, 96, 48),
   new THREE.ShaderMaterial({
+    uniforms: { sunDir: { value: sunDir } },
     side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    vertexShader: `varying vec3 vN; void main(){ vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-    fragmentShader: `varying vec3 vN; void main(){
-      float t = clamp(abs(vN.z) / 0.5, 0.0, 1.0);   // 0 at the outer edge, 1 at the limb of the globe
-      float glow = pow(t, 3.0) * 0.55;
-      gl_FragColor = vec4(vec3(0.22, 0.48, 1.0) * glow, glow); }`,
+    vertexShader: `varying vec3 vN; varying vec3 vW; void main(){ vN = normalize(normalMatrix * normal); vW = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `uniform vec3 sunDir; varying vec3 vN; varying vec3 vW; void main(){
+      float t = clamp(abs(vN.z) / 0.553, 0.0, 1.0);   // 0 at the outer edge, 1 at the limb of the globe
+      float lit = 0.18 + 0.82 * smoothstep(-0.55, 0.45, dot(normalize(vW), sunDir));
+      float glow = pow(t, 3.6) * 0.5 * lit;
+      gl_FragColor = vec4(vec3(0.12, 0.33, 1.0) * glow, glow); }`,
   })
 ));
 
-// Stars
+// Stars: individual points of varied size, brightness and tint over the sky photograph
 {
-  const n = 1800, pos = new Float32Array(n * 3);
+  const n = 5200, pos = new Float32Array(n * 3), aSize = new Float32Array(n), aTint = new Float32Array(n * 3);
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < n; i++) {
-    const u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u), r = 60;
-    pos.set([r * s * Math.cos(t), r * u, r * s * Math.sin(t)], i * 3);
+    const u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, q = Math.sqrt(1 - u * u), r = 80;
+    pos.set([r * q * Math.cos(t), r * u, r * q * Math.sin(t)], i * 3);
+    const m = Math.pow(rnd(), 5);                       // a few bright stars, many faint ones
+    aSize[i] = 0.7 + m * 2.6;
+    const warm = rnd(), b = 0.25 + 0.75 * Math.pow(rnd(), 2) + m * 0.5;
+    aTint.set([b * (0.85 + 0.15 * warm), b * 0.92, b * (1.0 - 0.2 * warm)], i * 3);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xc9d6ff, size: 1.4, sizeAttenuation: false, transparent: true, opacity: 0.7 })));
+  geo.setAttribute('aSize', new THREE.BufferAttribute(aSize, 1));
+  geo.setAttribute('aTint', new THREE.BufferAttribute(aTint, 3));
+  scene.add(new THREE.Points(geo, new THREE.ShaderMaterial({
+    uniforms: { px: { value: Math.min(window.devicePixelRatio || 1, 2) } },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `attribute float aSize; attribute vec3 aTint; uniform float px; varying vec3 vTint;
+      void main(){ vTint = aTint; gl_PointSize = aSize * px; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `varying vec3 vTint; void main(){ float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.05, d); gl_FragColor = vec4(vTint * a, a); }`,
+  })));
 }
 
 // Pin marker: a dot, a ring, a slow pulse and a thin beam rising from the surface
@@ -488,9 +775,18 @@ let flyTarget = null;
 function flyTo(lat, lon) { flyTarget = toVec(lat, lon).normalize(); }
 controls.addEventListener('start', () => { flyTarget = null; });
 
+// Soft glow on the brightest light (aurora, city lights, sun glint)
+let composer = null;
+try {
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.55, 0.7, 0.82));
+  composer.addPass(new OutputPass());
+} catch (e) { composer = null; }
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
+  if (composer) { composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5)); composer.setSize(w, h); }
   camera.aspect = w / h;
   // Keep the globe clear of the side panel on wide screens.
   if (w > 760) camera.setViewOffset(w, h, -Math.min(210, w * 0.15), 0, w, h); else camera.setViewOffset(w, h, 0, h * 0.17, w, h);
@@ -631,6 +927,7 @@ function choose(place, fly) {
   if (fly) flyTo(place.lat, place.lon);
   renderSpot();
   renderPlaces();
+  fire('place', selected);
 }
 function renderSpot() {
   if (!selected) return;
@@ -742,6 +1039,8 @@ function renderPlaces() {
     label.textContent = RATING[w.lv] + ' · Kp ' + Math.round(w.kp) + (w.src === 'outlook' ? ' in the long-range outlook' : ' forecast');
     rate.append(pips, label);
     li.append(day, time, rate);
+    const notes = HOOKS.windowNote.map(f => { try { return f(w, selected); } catch (e) { return null; } }).filter(Boolean);
+    if (notes.length) { const extra = document.createElement('span'); extra.className = 'extra'; extra.textContent = notes.join(' · '); li.append(extra); }
     return li;
   }));
   if (r.best) { ahead.hidden = false; ahead.textContent = 'Strongest night ahead: ' + f.day.format(r.best.start) + ', when Kp ' + Math.round(r.best.kp) + ' is expected (' + RATING[r.best.lv].toLowerCase() + ').'; }
@@ -781,6 +1080,15 @@ function parseTime(s) {
 const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
 const clock = d => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+// What the globe draws. Pass a 360 x 181 Float32Array (percent, row 0 = 90°S, column 0 = 0°E)
+// to show something other than the live forecast, or null to return to live.
+let shownGrid = null;
+function showGrid(arr) {
+  shownGrid = arr || null;
+  const src = shownGrid || grid;
+  for (let k = 0; k < src.length; k++) { gridPixels[k * 4] = Math.max(0, Math.min(100, src[k])); gridPixels[k * 4 + 3] = 255; }
+  auroraTex.needsUpdate = true;
+}
 function applyOvation(json) {
   const coords = json && json.coordinates;
   if (!Array.isArray(coords)) throw new Error('Unexpected aurora forecast format');
@@ -789,11 +1097,7 @@ function applyOvation(json) {
     const i = ((Math.round(c[0]) % 360) + 360) % 360, j = Math.round(c[1] + 90);
     if (j >= 0 && j < GRID_H) grid[j * GRID_W + i] = c[2] || 0;
   }
-  for (let k = 0; k < grid.length; k++) {
-    const v = Math.max(0, Math.min(100, grid[k]));
-    gridPixels[k * 4] = v; gridPixels[k * 4 + 3] = 255;
-  }
-  auroraTex.needsUpdate = true;
+  showGrid(shownGrid);
   haveGrid = true;
   return parseTime(json['Forecast Time']) || parseTime(json['Observation Time']);
 }
@@ -840,6 +1144,7 @@ function applyWind(wind, mag) {
 }
 
 // ---------- Refresh loop ----------
+let readyFired = false;
 let forecastTime = null, loadedAt = null, lastError = null, timer = null, loading = false;
 let snapshotAt = null;
 async function getJson(url) {
@@ -885,6 +1190,8 @@ async function refresh() {
   catch (e) { console.warn('Solar wind failed', e); }
   loading = false;
   renderStatus();
+  if (haveGrid && !readyFired) { readyFired = true; fire('ready'); fire('place', selected); }
+  fire('data');
   timer = setTimeout(refresh, lastError ? RETRY_MS : REFRESH_MS);
   $('dataNote').textContent = snapshotAt ? 'a saved snapshot. This hosted page cannot call NOAA itself.' : '30 to 90 minute forecast, reloaded every 5 minutes.';
 }
@@ -907,12 +1214,17 @@ function renderStatus() {
   dot.className = 'dot live';
   text.textContent = 'Live. ' + (forecastTime ? 'Forecast for ' + clock(forecastTime) + '. ' : '') + (mins < 1 ? 'Updated just now.' : 'Updated ' + mins + ' min ago.');
 }
+function setViewTime(date) {
+  viewOverride = date || null;
+  tickSun();
+  fire('time', viewTime());
+}
 function tickSun() {
-  const s = subsolar(new Date());
+  const s = subsolar(viewTime());
   sunDir.copy(toVec(s.lat, s.lon).normalize());
   return s;
 }
-setInterval(() => { tickSun(); renderStatus(); renderPlaces(); renderPin(); }, 60000);
+setInterval(() => { tickSun(); renderStatus(); renderPlaces(); if (isLive()) fire('time', viewTime()); fire('minute'); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && loadedAt && Date.now() - loadedAt > REFRESH_MS) refresh(); });
 
 // ---------- Interaction ----------
@@ -932,6 +1244,1670 @@ canvas.addEventListener('pointerup', e => {
   if (hit) { const { lat, lon } = toLatLon(hit.point); choose(placeFromPin(lat, lon), false); }
 });
 
+// ---------- Feature: moon ----------
+{
+// Moon and sun. A bright moon washes out faint aurora, so the page shows the moon's phase, where it is
+// and when it is up, and draws it (and a soft sun glare) on the globe. Everything is worked out here
+// from orbital formulas; nothing is fetched.
+
+// ---- astronomy (plain functions with no page dependencies; tools/moon-check.js runs this part alone) ----
+const MR = Math.PI / 180;
+const fixDeg = a => ((a % 360) + 360) % 360;
+// Main periodic terms of the lunar theory in Meeus, Astronomical Algorithms, chapter 47.
+// Columns: D, M, M', F, longitude (1e-6 deg), distance (m).
+const MOON_LR = [
+  [0, 0, 1, 0, 6288774, -20905355], [2, 0, -1, 0, 1274027, -3699111], [2, 0, 0, 0, 658314, -2955968],
+  [0, 0, 2, 0, 213618, -569925], [0, 1, 0, 0, -185116, 48888], [0, 0, 0, 2, -114332, -3149],
+  [2, 0, -2, 0, 58793, 246158], [2, -1, -1, 0, 57066, -152138], [2, 0, 1, 0, 53322, -170733],
+  [2, -1, 0, 0, 45758, -204586], [0, 1, -1, 0, -40923, -129620], [1, 0, 0, 0, -34720, 108743],
+  [0, 1, 1, 0, -30383, 104755], [2, 0, 0, -2, 15327, 10321], [0, 0, 1, 2, -12528, 0],
+  [0, 0, 1, -2, 10980, 79661], [4, 0, -1, 0, 10675, -34782], [0, 0, 3, 0, 10034, -23210],
+  [4, 0, -2, 0, 8548, -21636], [2, 1, -1, 0, -7888, 24208], [2, 1, 0, 0, -6766, 30824],
+  [1, 0, -1, 0, -5163, -8379], [1, 1, 0, 0, 4987, -16675], [2, -1, 1, 0, 4036, -12831],
+  [2, 0, 2, 0, 3994, -10445], [4, 0, 0, 0, 3861, -11650], [2, 0, -3, 0, 3665, 14403],
+  [0, 1, -2, 0, -2689, -7003], [2, 0, -1, 2, -2602, 0], [2, -1, -2, 0, 2390, 10056],
+  [1, 0, 1, 0, -2348, 6322], [2, -2, 0, 0, 2236, -9884], [0, 1, 2, 0, -2120, 5751],
+  [0, 2, 0, 0, -2069, 0], [2, -2, -1, 0, 2048, -4950], [2, 0, 1, -2, -1773, 4130],
+  [2, 0, 0, 2, -1595, 0], [4, -1, -1, 0, 1215, -3958], [0, 0, 2, 2, -1110, 0],
+];
+// Columns: D, M, M', F, latitude (1e-6 deg).
+const MOON_B = [
+  [0, 0, 0, 1, 5128122], [0, 0, 1, 1, 280602], [0, 0, 1, -1, 277693], [2, 0, 0, -1, 173237],
+  [2, 0, -1, 1, 55413], [2, 0, -1, -1, 46271], [2, 0, 0, 1, 32573], [0, 0, 2, 1, 17198],
+  [2, 0, 1, -1, 9266], [0, 0, 2, -1, 8822], [2, -1, 0, -1, 8216], [2, 0, -2, -1, 4324],
+  [2, 0, 1, 1, 4200], [2, 1, 0, -1, -3359], [2, -1, -1, 1, 2463], [2, -1, 0, 1, 2211],
+  [2, -1, -1, -1, 2065], [0, 1, -1, -1, -1870], [4, 0, -1, -1, 1828], [0, 1, 0, 1, -1794],
+  [0, 0, 0, 3, -1749], [0, 1, -1, 1, -1565], [1, 0, 0, 1, -1491], [0, 1, 1, 1, -1475],
+  [0, 1, 1, -1, -1410], [0, 1, 0, -1, -1344], [1, 0, 0, -1, -1335], [0, 0, 3, 1, 1107],
+];
+const AU_KM = 149597870.7, EARTH_KM = 6378.14;
+// Moon and sun for one moment: equatorial coordinates, distance and the lit fraction.
+let astroCacheT = NaN, astroCache = null;
+function astro(ms) {
+  if (ms === astroCacheT) return astroCache;
+  const d = ms / 86400000 - 10957.5, T = d / 36525;     // days and centuries from J2000
+  const Lp = 218.3164477 + 481267.88123421 * T;
+  const D = (297.8501921 + 445267.1114034 * T) * MR;
+  const M = (357.5291092 + 35999.0502909 * T) * MR;
+  const Mp = (134.9633964 + 477198.8675055 * T) * MR;
+  const F = (93.2720950 + 483202.0175233 * T) * MR;
+  const E = 1 - 0.002516 * T;
+  let sl = 0, sr = 0, sb = 0;
+  for (const [a, b, c, f, l, r] of MOON_LR) {
+    const arg = a * D + b * M + c * Mp + f * F, e = b ? (b === 1 || b === -1 ? E : E * E) : 1;
+    sl += l * e * Math.sin(arg); sr += r * e * Math.cos(arg);
+  }
+  for (const [a, b, c, f, l] of MOON_B) {
+    const e = b ? (b === 1 || b === -1 ? E : E * E) : 1;
+    sb += l * e * Math.sin(a * D + b * M + c * Mp + f * F);
+  }
+  const A1 = (119.75 + 131.849 * T) * MR, A2 = (53.09 + 479264.29 * T) * MR, A3 = (313.45 + 481266.484 * T) * MR;
+  sl += 3958 * Math.sin(A1) + 1962 * Math.sin(Lp * MR - F) + 318 * Math.sin(A2);
+  sb += -2235 * Math.sin(Lp * MR) + 382 * Math.sin(A3) + 175 * Math.sin(A1 - F) + 175 * Math.sin(A1 + F)
+    + 127 * Math.sin(Lp * MR - Mp) - 115 * Math.sin(Lp * MR + Mp);
+  // Nutation in longitude (largest two terms), applied to both bodies.
+  const om = (125.04452 - 1934.136261 * T) * MR;
+  const dpsi = -0.004778 * Math.sin(om) - 0.000367 * Math.sin(2 * (280.4665 + 36000.7698 * T) * MR);
+  const mLon = fixDeg(Lp + sl / 1e6 + dpsi), mLat = sb / 1e6, mDist = 385000.56 + sr / 1000;
+  // Sun, Meeus chapter 25 (low accuracy, about 0.01 deg), with aberration.
+  const sM = (357.52911 + 35999.05029 * T) * MR;
+  const C = (1.914602 - 0.004817 * T) * Math.sin(sM) + (0.019993 - 0.000101 * T) * Math.sin(2 * sM) + 0.000289 * Math.sin(3 * sM);
+  const sLon = fixDeg(280.46646 + 36000.76983 * T + C - 0.00569 + dpsi);
+  const ecc = 0.016708634 - 0.000042037 * T, v = sM + C * MR;
+  const sDist = 1.000001018 * (1 - ecc * ecc) / (1 + ecc * Math.cos(v)) * AU_KM;
+  const eps = (23.439291 - 0.0130042 * T + 0.00256 * Math.cos(om)) * MR;
+  const toEq = (lon, lat) => {
+    const l = lon * MR, b = lat * MR;
+    return {
+      ra: fixDeg(Math.atan2(Math.sin(l) * Math.cos(eps) - Math.tan(b) * Math.sin(eps), Math.cos(l)) / MR),
+      dec: Math.asin(Math.sin(b) * Math.cos(eps) + Math.cos(b) * Math.sin(eps) * Math.sin(l)) / MR,
+    };
+  };
+  const m = toEq(mLon, mLat), s = toEq(sLon, 0);
+  // Phase angle from the elongation (Meeus chapter 48).
+  const psi = Math.acos(Math.cos(mLat * MR) * Math.cos((mLon - sLon) * MR));
+  const i = Math.atan2(sDist * Math.sin(psi), mDist - sDist * Math.cos(psi));
+  const gmst = fixDeg((18.697374558 + 24.06570982441908 * d) * 15);
+  astroCacheT = ms;
+  astroCache = {
+    mRa: m.ra, mDec: m.dec, mDist, sRa: s.ra, sDec: s.dec, sDist, gmst,
+    illum: (1 + Math.cos(i)) / 2, mLon, sLon, waxing: fixDeg(mLon - sLon) < 180, elong: psi / MR,
+  };
+  return astroCache;
+}
+const wrap180 = a => { a = fixDeg(a); return a > 180 ? a - 360 : a; };
+// Point on Earth with the moon overhead (geocentric).
+function moonSub(ms) { const a = astro(ms); return { lat: a.mDec, lon: wrap180(a.mRa - a.gmst) }; }
+// Altitude and azimuth (clockwise from north) of a body seen from a place, with parallax, no refraction.
+function horizon(lat, lon, dec, gha, dist) {
+  const p = lat * MR, dd = dec * MR, h = (gha + lon) * MR;   // h: local hour angle
+  // Body in a frame where z is up, x north, y east (a spherical Earth of equatorial radius).
+  const cx = Math.cos(dd) * Math.cos(h), cy = -Math.cos(dd) * Math.sin(h), cz = Math.sin(dd);
+  let up = cx * Math.cos(p) + cz * Math.sin(p), north = -cx * Math.sin(p) + cz * Math.cos(p), east = cy;
+  const k = dist / EARTH_KM;
+  up = up * k - 1; north *= k; east *= k;
+  const n = Math.hypot(up, north, east);
+  return { alt: Math.asin(up / n) / MR, az: fixDeg(Math.atan2(east, north) / MR) };
+}
+function moonAltAz(lat, lon, ms) { const a = astro(ms); return horizon(lat, lon, a.mDec, a.gmst - a.mRa, a.mDist); }
+function sunAltAz(lat, lon, ms) { const a = astro(ms); return horizon(lat, lon, a.sDec, a.gmst - a.sRa, a.sDist); }
+function phaseName(illum, waxing) {
+  if (illum < 0.02) return 'New moon';
+  if (illum > 0.98) return 'Full moon';
+  if (Math.abs(illum - 0.5) < 0.04) return waxing ? 'First quarter' : 'Last quarter';
+  return (waxing ? 'Waxing ' : 'Waning ') + (illum < 0.5 ? 'crescent' : 'gibbous');
+}
+function moonPhase(ms) { const a = astro(ms); return { illum: a.illum, name: phaseName(a.illum, a.waxing), waxing: a.waxing }; }
+// Which way the lit edge faces in the sky: degrees clockwise from straight up, for someone facing the moon.
+function limbAngle(lat, lon, ms) {
+  const m = moonAltAz(lat, lon, ms), s = sunAltAz(lat, lon, ms);
+  const a1 = m.alt * MR, a2 = s.alt * MR, dz = (s.az - m.az) * MR;
+  return Math.atan2(Math.sin(dz) * Math.cos(a2), Math.cos(a1) * Math.sin(a2) - Math.sin(a1) * Math.cos(a2) * Math.cos(dz)) / MR;
+}
+// Moonrise threshold: centre of the disc 0.83 deg below the horizon (refraction plus semi-diameter).
+const RISE_ALT = -0.833, DARK_SUN = -10, STEP_MS = 10 * 60000;
+// Times in [from, to] when f(t) crosses zero, found on a coarse grid then narrowed to about a minute.
+function crossings(f, from, to) {
+  const out = []; let t0 = from, v0 = f(t0);
+  for (let t = from + STEP_MS; t <= to; t += STEP_MS) {
+    const v = f(t);
+    if ((v0 < 0) !== (v < 0)) {
+      let a = t0, b = t, va = v0;
+      while (b - a > 45000) { const m = (a + b) / 2, vm = f(m); if ((vm < 0) === (va < 0)) { a = m; va = vm; } else b = m; }
+      out.push({ t: (a + b) / 2, up: v >= 0 });
+    }
+    t0 = t; v0 = v;
+  }
+  return out;
+}
+// The coming night at a place (sun below -10 deg, as the sighting forecast uses), and the moon over it.
+function moonNight(lat, lon, now) {
+  const sun = t => sunAltAz(lat, lon, t).alt - DARK_SUN;
+  const sx = crossings(sun, now, now + 36 * 3600000);
+  let start, end, dark = true;
+  if (sun(now) < 0) { start = now; const e = sx.find(c => c.up); end = e ? e.t : now + 24 * 3600000; }
+  else {
+    const s = sx.find(c => !c.up);
+    if (s) { start = s.t; const e = sx.find(c => c.up && c.t > s.t); end = e ? e.t : start + 24 * 3600000; }
+    else { dark = false; start = now; end = now + 24 * 3600000; }       // midnight sun
+  }
+  const moon = t => moonAltAz(lat, lon, t).alt - RISE_ALT;
+  const lo = Math.min(start, now) - 20 * 3600000, hi = end + 20 * 3600000;
+  const mx = crossings(moon, lo, hi);
+  // Spans when the moon is up, with rise or set left null when it lies outside the search.
+  const spans = []; let cur = moon(lo) >= 0 ? { rise: null, set: null } : null;
+  for (const c of mx) {
+    if (c.up) cur = { rise: c.t, set: null };
+    else if (cur) { cur.set = c.t; spans.push(cur); cur = null; }
+  }
+  if (cur) spans.push(cur);
+  const over = spans.filter(s => (s.rise == null || s.rise < end) && (s.set == null || s.set > start));
+  // Moon-up time inside the dark hours, and the phase in the middle of the night.
+  let upMs = 0;
+  for (const s of over) upMs += Math.min(end, s.set == null ? end : s.set) - Math.max(start, s.rise == null ? start : s.rise);
+  return { dark, start, end, spans: over, upMs, mid: (start + end) / 2 };
+}
+// ---- end astronomy ----
+
+// ---- shared with other features ----
+const msOf = d => d instanceof Date ? d.getTime() : +d;
+SHARED.moon = {
+  phase: date => moonPhase(msOf(date)),
+  altAz: (lat, lon, date) => moonAltAz(lat, lon, msOf(date)),
+  dir: date => { const s = moonSub(msOf(date)); return toVec(s.lat, s.lon).normalize(); },
+  subpoint: date => moonSub(msOf(date)),
+};
+
+// ---- on the globe: a small moon a fixed way out, and a soft glare toward the sun ----
+const MOON_DIST = 10, MOON_R = 0.11, SUN_DIST = 70;
+function moonTexture() {
+  // Pale grey with soft darker seas roughly where the near-side maria are, so it reads as the moon.
+  const W = 256, H = 128, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d'), img = g.createImageData(W, H);
+  // [selenographic longitude, latitude, radius in degrees]; the near side is centred at u = 0.25.
+  const seas = [[-55, 10, 28], [-30, 26, 14], [-18, 34, 17], [20, 26, 12], [30, 5, 14], [50, -6, 10], [60, 17, 7],
+    [-18, -18, 14], [-10, 57, 9], [15, 57, 8], [-40, 50, 8], [5, 14, 9], [34, -15, 7], [-38, -6, 12]]
+    .map(([lo, la, r]) => [Math.cos(la * MR) * Math.cos(lo * MR), Math.sin(la * MR), Math.cos(la * MR) * Math.sin(lo * MR), r * MR]);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const la = (0.5 - (y + 0.5) / H) * Math.PI, lo = ((x + 0.5) / W - 0.25) * 2 * Math.PI;
+    const px = Math.cos(la) * Math.cos(lo), py = Math.sin(la), pz = Math.cos(la) * Math.sin(lo);
+    let sea = 0;
+    for (const [sx, sy, sz, r] of seas) {
+      const d = Math.acos(Math.max(-1, Math.min(1, px * sx + py * sy + pz * sz))) / r;
+      sea += Math.exp(-d * d * 1.3);
+    }
+    const grain = Math.sin(x * 1.7 + y * 2.3) * Math.sin(x * 0.53 - y * 1.1) * 4;
+    const v = 214 - 80 * Math.min(1, sea) + grain;
+    const k = (y * W + x) * 4;
+    img.data[k] = v; img.data[k + 1] = v * 0.985; img.data[k + 2] = v * 0.95; img.data[k + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+const moonMesh = new THREE.Mesh(
+  new THREE.SphereGeometry(MOON_R, 48, 24),
+  new THREE.ShaderMaterial({
+    uniforms: { sunDir: { value: sunDir }, map: { value: moonTexture() } },
+    vertexShader: `varying vec3 vN; varying vec2 vUv;
+      void main(){ vUv = uv; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    // The real moon is nearly as bright at its edge as at its centre, so the falloff is gentle.
+    // Kept dim enough that the bloom pass leaves it alone.
+    fragmentShader: `uniform vec3 sunDir; uniform sampler2D map; varying vec3 vN; varying vec2 vUv;
+      void main(){
+        float l = dot(normalize(vN), sunDir);
+        float lit = smoothstep(-0.03, 0.08, l) * (0.62 + 0.38 * clamp(l, 0.0, 1.0));
+        vec3 alb = texture2D(map, vUv).rgb;
+        vec3 col = alb * vec3(0.6, 0.585, 0.55) * lit + alb * vec3(0.004, 0.005, 0.008);
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  })
+);
+moonMesh.name = 'moon';
+scene.add(moonMesh);
+
+// Drawn in a shader rather than from a texture so the faint outer glow has no banding.
+const sunGlare = new THREE.Mesh(
+  new THREE.PlaneGeometry(1, 1),
+  new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `varying vec2 vUv;
+      void main(){
+        float r = length(vUv - 0.5) * 2.0;
+        // a small bright core, a soft halo, and a very wide faint wash
+        float v = 0.8 * exp(-pow(r / 0.035, 2.0)) + 0.2 * exp(-r / 0.1) + 0.05 * exp(-r / 0.38);
+        v *= max(0.0, 1.0 - r * r);
+        float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+        gl_FragColor = vec4(vec3(1.0, 0.91, 0.78) * v + (n - 0.5) / 255.0, 1.0);
+      }`,
+  })
+);
+sunGlare.name = 'sunGlare';
+sunGlare.scale.setScalar(26);
+scene.add(sunGlare);
+
+function placeMoon(date) {
+  const s = moonSub(msOf(date));
+  moonMesh.position.copy(toVec(s.lat, s.lon, MOON_DIST));
+  moonMesh.lookAt(0, 0, 0);          // keep the familiar face toward Earth
+}
+placeMoon(viewTime());
+HOOKS.frame.push(() => {
+  sunGlare.position.copy(sunDir).multiplyScalar(SUN_DIST);
+  sunGlare.quaternion.copy(camera.quaternion);
+  // Same apparent size wherever the camera is.
+  moonMesh.scale.setScalar(Math.max(0.2, camera.position.distanceTo(moonMesh.position) / MOON_DIST));
+});
+
+// ---- the moon line in the place spotlight ----
+const SVGNS = 'http://www.w3.org/2000/svg';
+const moonEl = document.createElement('div');
+moonEl.className = 'moonline';
+moonEl.hidden = true;
+moonEl.title = 'Worked out from orbital formulas for this place. Times are good to a few minutes.';
+const glyph = document.createElementNS(SVGNS, 'svg');
+glyph.setAttribute('class', 'moon-glyph'); glyph.setAttribute('viewBox', '-16 -16 32 32'); glyph.setAttribute('aria-hidden', 'true');
+const glyphDisc = document.createElementNS(SVGNS, 'circle');
+glyphDisc.setAttribute('r', '14'); glyphDisc.setAttribute('class', 'moon-dark');
+const glyphLit = document.createElementNS(SVGNS, 'path');
+glyphLit.setAttribute('class', 'moon-lit');
+glyph.append(glyphDisc, glyphLit);
+const moonText = document.createElement('div');
+const moonHead = document.createElement('strong');
+const moonTimes = document.createElement('span');
+const moonWarn = document.createElement('span');
+moonWarn.className = 'moon-warn';
+moonText.append(moonHead, moonTimes, moonWarn);
+moonEl.append(glyph, moonText);
+$('slot-spot').append(moonEl);
+
+function drawGlyph(illum, angle) {
+  // Lit part in a frame where the lit edge points along +x, then turned to face the sun.
+  const r = 14, pts = [];
+  for (let i = 0; i <= 24; i++) { const t = -Math.PI / 2 + Math.PI * i / 24; pts.push([r * Math.cos(t), r * Math.sin(t)]); }
+  for (let i = 0; i <= 24; i++) { const t = Math.PI / 2 - Math.PI * i / 24; pts.push([r * (1 - 2 * illum) * Math.cos(t), r * Math.sin(t)]); }
+  glyphLit.setAttribute('d', 'M' + pts.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('L') + 'Z');
+  glyphLit.setAttribute('transform', 'rotate(' + (angle - 90).toFixed(1) + ')');
+}
+function upText(n, fmt, now) {
+  if (!n.spans.length) return n.dark ? 'Below the horizon all night.' : 'Below the horizon for the next day.';
+  const whole = n.spans.length === 1 && (n.spans[0].rise == null || n.spans[0].rise <= n.start) && (n.spans[0].set == null || n.spans[0].set >= n.end);
+  if (whole && n.dark) return n.start <= now ? 'Up for the rest of the night.' : 'Up all night.';
+  // Times more than 20 hours off also get their day, so a time tomorrow afternoon is not misread.
+  const at = t => fmt.time.format(t) + (t - now > 20 * 3600000 ? ' on ' + fmt.day.format(t) : '');
+  const one = s => s.rise == null || s.rise <= now
+    ? (s.set == null ? 'Up all day' : 'Up until ' + at(s.set))
+    : s.set == null ? 'Rises ' + at(s.rise) + ' and stays up' : 'Up from ' + at(s.rise) + ' to ' + at(s.set);
+  const parts = n.spans.slice(0, 2).map(one);
+  return parts[0] + (parts[1] ? ', and again ' + parts[1].charAt(0).toLowerCase() + parts[1].slice(1) : '') + '.';
+}
+function warnText(n, illum, fmt) {
+  if (!n.dark || illum < 0.5 || n.upMs < 3600000) return '';
+  const len = n.end - n.start;
+  if (n.upMs >= 0.75 * len) return 'Bright moon tonight: faint aurora will be harder to see.';
+  const s = n.spans[0];
+  if (s.rise != null && s.rise > n.start) return 'Bright moon from ' + fmt.time.format(s.rise) + ', so the evening is the darker part of the night.';
+  if (s.set != null && s.set < n.end) return 'Bright moon until ' + fmt.time.format(s.set) + '. Faint aurora is easier to see after it sets.';
+  return 'Bright moon tonight: faint aurora will be harder to see.';
+}
+function renderMoon() {
+  if (!selected) { moonEl.hidden = true; return; }
+  const now = viewTime().getTime(), { lat, lon } = selected, fmt = zoned(selected.tz);
+  const n = moonNight(lat, lon, now);
+  const ph = moonPhase(n.dark ? Math.max(now, n.mid) : now);
+  const pct = Math.round(ph.illum * 100);
+  drawGlyph(ph.illum, limbAngle(lat, lon, now));
+  moonHead.textContent = ph.name + ', ' + pct + '% lit';
+  moonTimes.textContent = (n.dark ? '' : 'No dark hours here now. ') + upText(n, fmt, now);
+  moonWarn.textContent = warnText(n, ph.illum, fmt);
+  moonWarn.hidden = !moonWarn.textContent;
+  moonEl.hidden = false;
+}
+
+HOOKS.place.push(renderMoon);
+HOOKS.minute.push(renderMoon);
+HOOKS.time.push(date => { placeMoon(date); renderMoon(); });
+
+// ---- a short moon note under each viewing window ----
+HOOKS.windowNote.push((w, place) => {
+  const step = 15 * 60000, moon = t => moonAltAz(place.lat, place.lon, t).alt - RISE_ALT;
+  let up = 0, total = 0;
+  for (let t = w.start; t <= w.end; t += step) { total++; if (moon(t) >= 0) up++; }
+  const illum = astro((w.start + w.end) / 2).illum, pct = Math.round(illum * 100), frac = up / total;
+  if (illum < 0.1) return 'Dark of the moon';
+  if (illum < 0.5) return null;
+  if (frac === 0) return 'Moon below the horizon';
+  if (frac >= 0.7) return 'Moon ' + pct + '% lit and up';
+  const c = crossings(moon, w.start, w.end)[0];
+  if (!c) return 'Moon ' + pct + '% lit and up for part of it';
+  return 'Moon ' + pct + '% lit, ' + (c.up ? 'rises ' : 'sets ') + zoned(place.tz).time.format(c.t);
+});
+
+}
+
+// ---------- Feature: clouds ----------
+{
+// Cloud cover from the Open-Meteo weather forecast: a coarse global grid drawn as a soft cloud layer,
+// plus the hourly forecast for the selected place, used to say whether the sky will be clear enough.
+const CLOUD_API = 'https://api.open-meteo.com/v1/forecast';
+const CLOUD_QUERY = '&hourly=cloud_cover&past_days=1&forecast_days=4&timeformat=unixtime&timezone=GMT';
+const HOUR = 3600000;
+// One request for the whole globe: 17 rows (80°S to 80°N) by 24 columns (every 15°) = 408 points.
+// Open-Meteo counts each point as a call, so this stays well inside its per-minute and per-day allowance.
+const CG = { lat0: -80, dLat: 10, nLat: 17, lon0: -180, dLon: 15, nLon: 24 };
+const STORE_KEY = 'aurora-clouds-grid', TOGGLE_KEY = 'aurora-clouds';
+
+let field = null;        // { ...grid geometry, t0, n, cover: Uint8Array (255 = missing), fetched: Date, src }
+let point = null;        // { lat, lon, t0, n, cover, fetched } hourly forecast for the selected place
+let lastTry = 0, pointKey = '', pointAbort = null;
+
+// ---------- Data ----------
+async function cloudFetch(url) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new Error('Open-Meteo answered ' + res.status);
+  return res.json();
+}
+// Turns Open-Meteo's per-location hourly series into one flat array: hour, then row, then column.
+function seriesToField(list, geo) {
+  const cells = geo.nLat * geo.nLon;
+  if (!Array.isArray(list) || list.length !== cells) throw new Error('Unexpected cloud grid size');
+  const t0 = list[0].hourly.time[0] * 1000, n = list[0].hourly.time.length;
+  const cover = new Uint8Array(n * cells).fill(255);
+  list.forEach((s, k) => {
+    const t = s.hourly.time, v = s.hourly.cloud_cover;
+    for (let i = 0; i < t.length; i++) {
+      const h = Math.round((t[i] * 1000 - t0) / HOUR);
+      if (h >= 0 && h < n && v[i] != null) cover[h * cells + k] = Math.max(0, Math.min(100, Math.round(v[i])));
+    }
+  });
+  return { ...geo, t0, n, cover };
+}
+const toB64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return btoa(s); };
+const fromB64 = str => { const s = atob(str), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; };
+// Same layout as data/clouds.json, written by tools/clouds-snapshot.py.
+const packField = f => ({ fetched: f.fetched.toISOString(), grid: { lat0: f.lat0, dLat: f.dLat, nLat: f.nLat, lon0: f.lon0, dLon: f.dLon, nLon: f.nLon }, t0: new Date(f.t0).toISOString(), hours: f.n, cover: toB64(f.cover) });
+function unpackField(o, src) {
+  const g = o.grid, cover = fromB64(o.cover), fetched = new Date(o.fetched), t0 = Date.parse(o.t0);
+  if (!g || cover.length !== o.hours * g.nLat * g.nLon || isNaN(fetched) || isNaN(t0)) throw new Error('Bad cloud file');
+  return { lat0: g.lat0, dLat: g.dLat, nLat: g.nLat, lon0: g.lon0, dLon: g.dLon, nLon: g.nLon, t0, n: o.hours, cover, fetched, src };
+}
+function readStore() { try { const o = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); return o ? unpackField(o, 'live') : null; } catch (e) { return null; } }
+
+async function loadGrid() {
+  lastTry = Date.now();
+  const cached = readStore();
+  if (cached && Date.now() - cached.fetched < HOUR) return useField(cached);
+  try {
+    const lats = [], lons = [];
+    for (let j = 0; j < CG.nLat; j++) for (let i = 0; i < CG.nLon; i++) { lats.push(CG.lat0 + j * CG.dLat); lons.push(CG.lon0 + i * CG.dLon); }
+    const json = await cloudFetch(CLOUD_API + '?latitude=' + lats.join(',') + '&longitude=' + lons.join(',') + CLOUD_QUERY);
+    const f = seriesToField(json, CG);
+    f.fetched = new Date(); f.src = 'live';
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(packField(f))); } catch (e) {}
+    return useField(f);
+  } catch (e) {
+    // Blocked or rate limited: use whichever saved copy is newer, the one from an earlier visit or the file beside the page.
+    let snap = null;
+    try { const res = await fetch('data/clouds.json', { cache: 'no-store' }); if (res.ok) snap = unpackField(await res.json(), 'snapshot'); } catch (e2) {}
+    const best = [cached, snap].filter(Boolean).sort((a, b) => b.fetched - a.fetched)[0];
+    if (best) useField(best);
+    else if (!field) console.warn('Cloud forecast unavailable', e.message);
+  }
+}
+function useField(f) {
+  field = f;
+  drawCover();
+  if (field) { cloudBtn.hidden = false; fadeTo(cloudsOn ? 1 : 0); }
+  renderCloudText();
+  renderPlaces();
+}
+
+async function loadPoint(place) {
+  if (!place) return;
+  const key = place.lat.toFixed(2) + ',' + place.lon.toFixed(2);
+  if (key === pointKey && point && Date.now() - point.fetched < HOUR) return;
+  pointKey = key;
+  if (pointAbort) pointAbort.abort();
+  const ctl = pointAbort = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 15000);
+  try {
+    const res = await fetch(CLOUD_API + '?latitude=' + place.lat.toFixed(2) + '&longitude=' + place.lon.toFixed(2) + CLOUD_QUERY, { signal: ctl.signal });
+    if (!res.ok) throw new Error('Open-Meteo answered ' + res.status);
+    const s = await res.json();
+    if (pointKey !== key) return;
+    const t = s.hourly.time, v = s.hourly.cloud_cover, t0 = t[0] * 1000;
+    const cover = new Uint8Array(t.length).fill(255);
+    for (let i = 0; i < t.length; i++) if (v[i] != null) cover[Math.round((t[i] * 1000 - t0) / HOUR)] = Math.max(0, Math.min(100, Math.round(v[i])));
+    point = { lat: +place.lat.toFixed(2), lon: +place.lon.toFixed(2), t0, n: t.length, cover, fetched: new Date() };
+    renderCloudText();
+    renderPlaces();
+  } catch (e) {
+    // The grid still gives an estimate for this place.
+    if (pointKey === key) point = null;
+  } finally { clearTimeout(timer); }
+}
+
+// ---------- Sampling ----------
+// Fractional hour index, or null outside the data (half an hour of slack at each end).
+function hourIndex(s, t) { const h = (t - s.t0) / HOUR; return h < -0.5 || h > s.n - 0.5 ? null : Math.max(0, Math.min(s.n - 1, h)); }
+function pointCover(t) {
+  const h = hourIndex(point, t); if (h == null) return null;
+  const a = point.cover[Math.floor(h)], b = point.cover[Math.min(point.n - 1, Math.floor(h) + 1)], w = h - Math.floor(h);
+  if (a === 255) return b === 255 ? null : b;
+  return b === 255 ? a : a + (b - a) * w;
+}
+// Bilinear in space and linear in time, skipping missing values.
+function gridCover(lat, lon, t) {
+  const f = field, h = hourIndex(f, t); if (h == null) return null;
+  const cells = f.nLat * f.nLon;
+  const y = Math.max(0, Math.min(f.nLat - 1, (lat - f.lat0) / f.dLat)), j0 = Math.min(f.nLat - 2, Math.floor(y)), wy = y - j0;
+  const x = ((((lon - f.lon0) / f.dLon) % f.nLon) + f.nLon) % f.nLon, i0 = Math.floor(x), i1 = (i0 + 1) % f.nLon, wx = x - i0;
+  const h0 = Math.floor(h), h1 = Math.min(f.n - 1, h0 + 1), wh = h - h0;
+  let sum = 0, wsum = 0;
+  for (const [hh, a] of [[h0, 1 - wh], [h1, wh]]) for (const [jj, b] of [[j0, 1 - wy], [j0 + 1, wy]]) for (const [ii, c] of [[i0, 1 - wx], [i1, wx]]) {
+    const w = a * b * c; if (w <= 0) continue;
+    const v = f.cover[hh * cells + jj * f.nLon + ii];
+    if (v !== 255) { sum += v * w; wsum += w; }
+  }
+  return wsum > 0.25 ? sum / wsum : null;
+}
+function coverAt(lat, lon, date) {
+  const t = +date;
+  if (point && Math.abs(lat - point.lat) < 0.05 && Math.abs(lon - point.lon) < 0.05) { const v = pointCover(t); if (v != null) return v; }
+  return field ? gridCover(lat, lon, t) : null;
+}
+SHARED.clouds = { coverAt, source: () => field ? { kind: field.src, fetched: field.fetched } : null };
+
+const CLOUD_WORDS = [[12, 'Clear'], [35, 'Mostly clear'], [65, 'Partly cloudy'], [88, 'Mostly cloudy'], [101, 'Overcast']];
+const describe = c => CLOUD_WORDS.find(([max]) => c < max)[1];
+const pctText = c => Math.round(c / 5) * 5 + '% cloud';
+
+// Average cover at the place over a viewing window, sampled hourly.
+HOOKS.windowNote.push((w, place) => {
+  if (w.src === 'outlook' || !place || !field) return null;
+  let sum = 0, got = 0, want = 0;
+  for (let t = w.start; t <= Math.max(w.start, w.end - HOUR / 2); t += HOUR) { want++; const c = coverAt(place.lat, place.lon, t); if (c != null) { sum += c; got++; } }
+  if (!got || got < want / 2) return null;
+  const c = sum / got;
+  return describe(c) + ', ' + pctText(c) + (c >= 88 ? ', unlikely to be visible' : c >= 65 ? ', you will need gaps in the cloud' : '');
+});
+
+// ---------- Text in the place spotlight ----------
+const skyRow = document.createElement('div');
+skyRow.className = 'clouds-sky'; skyRow.hidden = true;
+const skyLabel = document.createElement('span'); skyLabel.className = 'clouds-k';
+const skyValue = document.createElement('span'); skyValue.className = 'clouds-v';
+const skyMeter = document.createElement('span'); skyMeter.className = 'clouds-meter'; skyMeter.setAttribute('aria-hidden', 'true');
+const skyFill = document.createElement('i'); skyMeter.append(skyFill);
+const skySrc = document.createElement('span'); skySrc.className = 'clouds-src';
+skyRow.append(skyLabel, skyValue, skySrc, skyMeter);
+$('slot-spot').append(skyRow);
+
+// The method note under the viewing windows says cloud is not included; correct it while cloud data is in use.
+const fineNote = $('windows').parentElement.querySelector('.fine');
+const fineOriginal = fineNote ? fineNote.textContent : '';
+
+function renderCloudText() {
+  const t = viewTime();
+  const c = selected ? coverAt(selected.lat, selected.lon, t) : null;
+  if (c == null) skyRow.hidden = true;
+  else {
+    skyRow.hidden = false;
+    skyLabel.textContent = isLive() ? 'Sky now' : 'Sky then';
+    skyValue.textContent = describe(c) + ', ' + Math.round(c) + '% cloud';
+    skyFill.style.width = Math.round(c) + '%';
+    const exact = point && Math.abs(selected.lat - point.lat) < 0.05 && Math.abs(selected.lon - point.lon) < 0.05;
+    skySrc.textContent = exact ? 'model forecast' : 'model grid';
+    skyRow.title = 'Forecast cloud cover from the Open-Meteo weather model, not an observation.';
+  }
+  if (!fineNote) return;
+  if (!field) { fineNote.textContent = fineOriginal; return; }
+  const link = document.createElement('a');
+  link.href = 'https://open-meteo.com/'; link.className = 'clouds-link'; link.target = '_blank'; link.rel = 'noopener'; link.textContent = 'Open-Meteo';
+  const saved = field.src === 'snapshot' ? ' (a saved copy from ' + field.fetched.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ', as this page cannot reach it live)' : '';
+  fineNote.replaceChildren(
+    'Worked out from NOAA\'s 3-day Kp forecast and 27-day outlook, how far this place sits from the magnetic pole, and when its sky is dark. Cloud comes from the ',
+    link,
+    ' weather forecast' + saved + ' for the first 3 days only. The cloud layer on the globe is that forecast on a coarse grid, not a satellite image.');
+}
+
+// ---------- The cloud layer ----------
+const coverPixels = new Uint8Array(CG.nLon * CG.nLat * 4);
+const coverTex = new THREE.DataTexture(coverPixels, CG.nLon, CG.nLat, THREE.RGBAFormat);
+coverTex.magFilter = coverTex.minFilter = THREE.LinearFilter;
+coverTex.wrapS = THREE.RepeatWrapping;
+coverTex.needsUpdate = true;
+const cloudUniforms = {
+  cover: { value: coverTex }, sunDir: { value: sunDir }, opacity: { value: 0 }, drift: { value: 0 },
+  geo: { value: new THREE.Vector4(CG.lat0, CG.dLat, CG.lon0, CG.dLon) }, size: { value: new THREE.Vector2(CG.nLon, CG.nLat) },
+};
+const cloudMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 64), new THREE.ShaderMaterial({
+  uniforms: cloudUniforms,
+  transparent: true, depthWrite: false,
+  vertexShader: `varying vec2 vUv; varying vec3 vN;
+    void main(){ vUv = uv; vN = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: `uniform sampler2D cover; uniform vec3 sunDir; uniform float opacity, drift; uniform vec4 geo; uniform vec2 size;
+    varying vec2 vUv; varying vec3 vN;
+    float hash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+    float noise(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+                 mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z); }
+    void main(){
+      vec3 n = normalize(vN);
+      // Cloud shapes: stretched along the latitude lines, slowly changing with the displayed hour.
+      vec3 q = vec3(n.x, n.y * 1.7, n.z) * 5.0 + vec3(drift, 0.0, -drift * 0.6);
+      vec3 w = vec3(noise(q * 0.7 + 11.0), noise(q * 0.7 + 23.0), noise(q * 0.7 + 37.0)) - 0.5;
+      q += w * 1.6;
+      float f = 0.47 * noise(q) + 0.26 * noise(q * 2.03 + 5.1) + 0.14 * noise(q * 4.1 + 9.7) + 0.08 * noise(q * 8.3 + 2.3) + 0.05 * noise(q * 17.0 + 7.7);
+      float fine = noise(q * 11.0 + 3.3);
+      // Forecast cover, looked up at a slightly wobbled position so the coarse grid does not show.
+      float lon = (vUv.x - 0.5) * 360.0 + w.x * geo.w * 1.1, lat = vUv.y * 180.0 - 90.0 + w.y * geo.y * 1.1;
+      vec2 uv = vec2(((lon - geo.z) / geo.w + 0.5) / size.x, ((lat - geo.x) / geo.y + 0.5) / size.y);
+      float c = texture2D(cover, uv).r * 2.55;
+      // More cover means a lower threshold on the noise, so the covered share of the area roughly follows the forecast.
+      float th = mix(0.72, 0.3, c);
+      float dens = smoothstep(th - 0.03, th + 0.11, f) * smoothstep(0.03, 0.14, c);
+      // Overcast is never a flat sheet: keep some texture inside it.
+      dens = max(dens, smoothstep(0.86, 1.0, c) * (0.55 + 0.35 * smoothstep(0.35, 0.7, f)));
+      dens *= 0.78 + 0.22 * fine;
+      if (dens < 0.01) discard;
+      vec3 v = normalize(cameraPosition - n);
+      float d = dot(n, sunDir);
+      float day = smoothstep(-0.1, 0.2, d);
+      // Held well below the bloom threshold, like the sunlit ice under it.
+      float lit = 0.1 + 0.32 * pow(max(d, 0.0), 0.6);
+      vec3 col = mix(vec3(0.018, 0.023, 0.038), vec3(0.93, 0.95, 1.0) * lit * (0.7 + 0.5 * smoothstep(th, th + 0.3, f)), day);
+      col += vec3(0.16, 0.07, 0.02) * exp(-pow((d - 0.02) / 0.06, 2.0)) * 0.5;
+      float a = dens * opacity * mix(0.38, 0.78, day) * smoothstep(0.0, 0.25, dot(n, v));
+      gl_FragColor = vec4(col, a);
+      #include <colorspace_fragment>
+    }`,
+}));
+cloudMesh.scale.setScalar(1.003);
+cloudMesh.renderOrder = -1;      // before the additive aurora shells and halo
+cloudMesh.visible = false;
+scene.add(cloudMesh);
+
+// Fill the texture for the displayed time (linear between hours).
+function drawCover() {
+  if (!field) return;
+  const t = +viewTime(), f = field, cells = f.nLat * f.nLon;
+  let h = (t - f.t0) / HOUR;
+  const outside = h < -0.5 || h > f.n - 0.5;
+  h = Math.max(0, Math.min(f.n - 1, h));
+  const h0 = Math.floor(h), h1 = Math.min(f.n - 1, h0 + 1), wh = h - h0;
+  for (let k = 0; k < cells; k++) {
+    let a = f.cover[h0 * cells + k], b = f.cover[h1 * cells + k];
+    if (a === 255) a = b; if (b === 255) b = a;
+    const v = outside || a === 255 ? 0 : a + (b - a) * wh;
+    coverPixels[k * 4] = Math.round(v); coverPixels[k * 4 + 3] = 255;
+  }
+  coverTex.needsUpdate = true;
+  cloudUniforms.drift.value = ((t / HOUR) % 2000) * 0.012;
+  cloudOutside = outside;
+  applyVisible();
+}
+let cloudOutside = false;
+
+// ---------- Toggle ----------
+let cloudsOn = true;
+try { cloudsOn = localStorage.getItem(TOGGLE_KEY) !== 'off'; } catch (e) {}
+const cloudBtn = document.createElement('button');
+cloudBtn.className = 'btn'; cloudBtn.type = 'button'; cloudBtn.textContent = 'Clouds'; cloudBtn.hidden = true;
+cloudBtn.title = 'Forecast cloud cover from a weather model, on a coarse grid';
+cloudBtn.setAttribute('aria-pressed', String(cloudsOn));
+cloudBtn.addEventListener('click', () => {
+  cloudsOn = !cloudsOn;
+  cloudBtn.setAttribute('aria-pressed', String(cloudsOn));
+  try { localStorage.setItem(TOGGLE_KEY, cloudsOn ? 'on' : 'off'); } catch (e) {}
+  fadeTo(cloudsOn ? 1 : 0);
+});
+const spinBtn = $('btnSpin');
+if (spinBtn && spinBtn.nextSibling) $('controls').insertBefore(cloudBtn, spinBtn.nextSibling); else $('controls').append(cloudBtn);
+
+let fadeGoal = 0;
+function fadeTo(goal) { fadeGoal = goal; if (reducedMotion) cloudUniforms.opacity.value = goal; applyVisible(); }
+function applyVisible() { cloudMesh.visible = !!field && !cloudOutside && (cloudUniforms.opacity.value > 0.001 || fadeGoal > 0); }
+HOOKS.frame.push((s, dt) => {
+  const o = cloudUniforms.opacity.value;
+  if (o === fadeGoal) return;
+  const step = Math.min(0.1, Math.max(0, dt)) / 0.9;
+  cloudUniforms.opacity.value = o < fadeGoal ? Math.min(fadeGoal, o + step) : Math.max(fadeGoal, o - step);
+  applyVisible();
+});
+
+// ---------- Hooks ----------
+HOOKS.time.push(() => { drawCover(); renderCloudText(); });
+HOOKS.place.push(p => { renderCloudText(); loadPoint(p); });
+HOOKS.minute.push(() => { if (Date.now() - lastTry >= HOUR) loadGrid(); });
+HOOKS.ready.push(() => renderCloudText());
+loadGrid();
+
+}
+
+// ---------- Feature: scrubber ----------
+{
+// Time scrubber: drag through the past day and the next few days.
+// NOAA only publishes the detailed oval for now, so any other moment is modelled from the Kp index:
+// an oval fixed in geomagnetic latitude and magnetic local time that grows toward the equator with Kp.
+// Close to now the live grid is blended in so nothing jumps.
+
+const HOUR = 3600000;
+const PAST = 24 * HOUR, FUTURE = 72 * HOUR;
+const SNAP = 30 * 60000;              // closer than this to now counts as now
+const BLEND = 75 * 60000;             // live grid fades into the model over this long either side of now
+const PLAY_SECONDS = 12;
+const N = 360 * 181;
+
+// ---------- The oval model ----------
+// Per cell, once: absolute geomagnetic latitude and the cosine and sine of geomagnetic longitude.
+const mAbs = new Float32Array(N), mCos = new Float32Array(N), mSin = new Float32Array(N);
+let cells;   // indices of the cells poleward of 30 degrees geomagnetic, the only ones the oval can reach
+const toMag = (lat, lon) => {
+  const a = lat * DEG, b = MAG_POLE.lat * DEG, l = (lon - MAG_POLE.lon) * DEG;
+  const x = Math.cos(a) * Math.cos(l), y = Math.cos(a) * Math.sin(l), z = Math.sin(a);
+  const xm = x * Math.sin(b) - z * Math.cos(b), zm = x * Math.cos(b) + z * Math.sin(b);
+  return { lat: Math.asin(Math.max(-1, Math.min(1, zm))) / DEG, lon: Math.atan2(y, xm) };
+};
+{
+  const list = [];
+  for (let j = 0; j < 181; j++) for (let i = 0; i < 360; i++) {
+    const k = j * 360 + i, m = toMag(j - 90, i);
+    mAbs[k] = Math.abs(m.lat); mCos[k] = Math.cos(m.lon); mSin[k] = Math.sin(m.lon);
+    if (mAbs[k] >= 30) list.push(k);
+  }
+  cells = Int32Array.from(list);
+}
+
+// Kp at any moment, interpolated between the middles of NOAA's 3-hour blocks.
+function kpAt(date) {
+  const t = +date, rows = kpForecast;
+  if (!rows.length) return null;
+  const mid = r => r.t.getTime() + 1.5 * HOUR;
+  if (t <= mid(rows[0])) return rows[0].kp;
+  for (let i = 1; i < rows.length; i++) {
+    const b = mid(rows[i]);
+    if (t <= b) { const a = mid(rows[i - 1]); return rows[i - 1].kp + (rows[i].kp - rows[i - 1].kp) * (t - a) / (b - a); }
+  }
+  return rows[rows.length - 1].kp;
+}
+
+// Percent chance overhead for every cell at one moment, from Kp alone.
+// Equatorward edge at magnetic midnight follows the page's visibility rule (66.5 degrees at Kp 0, 2.05 per step),
+// pushed about 11 degrees poleward around magnetic noon and slightly equatorward after midnight, as OVATION shows.
+// Calibrated against the live grid with tools/scrubber-fit.py.
+function modelGrid(date, out, kp) {
+  out = out || new Float32Array(N);
+  out.fill(0);
+  if (kp == null) kp = kpAt(date);
+  if (kp == null) return out;
+  kp = Math.max(0, Math.min(9, kp));
+  const s = subsolar(date instanceof Date ? date : new Date(date)), sm = toMag(s.lat, s.lon).lon;
+  // magnetic local time angle = geomagnetic longitude - subsolar geomagnetic longitude + 180 degrees
+  const d1 = Math.PI - sm - 45 * DEG, c1 = Math.cos(d1), s1 = Math.sin(d1);
+  const d2 = Math.PI - sm - 30 * DEG, c2 = Math.cos(d2), s2 = Math.sin(d2);
+  const e0 = 66.5 - 2.05 * kp - 1.9, w0 = 2.4 + 0.45 * kp;
+  const peak = Math.min(100, 10 + 2.2 * kp + 0.8 * kp * kp);
+  for (let n = 0; n < cells.length; n++) {
+    const k = cells[n];
+    const edge = e0 + 6.5 * (1 - (mCos[k] * c1 - mSin[k] * s1));
+    const night = (1 + mCos[k] * c2 - mSin[k] * s2) / 2;          // 1 about 2 h after magnetic midnight, 0 near noon
+    const w = w0 * (0.5 + 0.5 * night);
+    const d = mAbs[k] - (edge + 1.9 * w);
+    const x = d < 0 ? d / w : d / (1.3 * w);
+    if (x * x > 9) continue;
+    out[k] = peak * (0.45 + 0.55 * night * night * Math.sqrt(night)) * Math.exp(-x * x);
+  }
+  return out;
+}
+SHARED.scrubber = { modelGrid: (date, out) => modelGrid(date, out), kpAt };
+if (/[?&]debug\b/.test(location.search)) window.__scrubber = { modelGrid, kpAt, grid, gridPixels, sunDir, geomagLat, sunElevation, isLive, get at() { return at; } };
+
+// ---------- State ----------
+const shown = new Float32Array(N);
+let at = null;                 // selected time in ms, null when live
+let pending;                   // a drag position waiting for the next frame (undefined when none)
+let range = null;              // { a, b } in ms
+let playing = false, stepClock = 0;
+const liveSun = new THREE.Vector3(), keepSun = new THREE.Vector3();
+
+function computeRange() {
+  const rows = kpForecast;
+  if (!rows.length) return null;
+  const now = Date.now();
+  const a = Math.min(now, Math.max(now - PAST, rows[0].t.getTime()));
+  const b = Math.max(now, Math.min(now + FUTURE, rows[rows.length - 1].t.getTime() + 3 * HOUR));
+  return b - a >= 6 * HOUR ? { a, b } : null;
+}
+
+function show(t) {
+  const now = Date.now();
+  if (t != null) {
+    t = Math.max(range ? range.a : t, Math.min(range ? range.b : t, t));
+    if (Math.abs(t - now) < SNAP && !playing) t = null;
+  }
+  at = t;
+  if (t == null) {
+    if (!isLive()) setViewTime(null);
+    showGrid(null);
+  } else {
+    modelGrid(t, shown);
+    const gap = Math.abs(t - now);
+    if (gap < BLEND && haveGrid) {
+      const u = gap / BLEND, w = 1 - u * u * (3 - 2 * u);
+      for (let k = 0; k < N; k++) shown[k] = w * grid[k] + (1 - w) * shown[k];
+    }
+    setViewTime(new Date(t));
+    showGrid(shown);
+  }
+  draw();
+}
+
+// The place readings in the side panel stay live: the core judges daylight from the displayed sun,
+// so redraw them once with the real sun whenever they have been drawn while scrubbing.
+function keepPanelLive() {
+  if (isLive() || !haveGrid) return;
+  const s = subsolar(new Date());
+  keepSun.copy(sunDir);
+  liveSun.copy(toVec(s.lat, s.lon)).normalize();
+  sunDir.copy(liveSun);
+  try { renderPlaces(); } finally { sunDir.copy(keepSun); }
+}
+
+// ---------- Interface ----------
+const el = (tag, cls, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; if (parent) parent.append(e); return e; };
+const root = el('div', 'scrub');
+root.hidden = true;
+const head = el('div', 'scrub-head', root);
+const when = el('div', 'scrub-when', head);
+const whenMain = el('span', 'scrub-time', when);
+const whenRel = el('span', 'scrub-rel', when);
+const source = el('div', 'scrub-src', head);
+const kpText = el('span', 'scrub-kp', source);
+const srcText = el('span', 'scrub-label', source);
+
+const row = el('div', 'scrub-row', root);
+const playBtn = el('button', 'scrub-play', row);
+playBtn.type = 'button';
+playBtn.setAttribute('aria-label', 'Play through time');
+playBtn.innerHTML = '<svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true"><path class="i-play" d="M1 1l8 5-8 5z" fill="currentColor"/><g class="i-pause" fill="currentColor"><rect x="1" y="1" width="2.6" height="10"/><rect x="6.4" y="1" width="2.6" height="10"/></g></svg>';
+const track = el('div', 'scrub-track', row);
+const bars = el('div', 'scrub-bars', track);
+const line = el('div', 'scrub-line', track);
+const span = el('div', 'scrub-span', track);
+const nowMark = el('div', 'scrub-now', track);
+const ticks = el('div', 'scrub-ticks', track);
+const handle = el('div', 'scrub-handle', track);
+handle.tabIndex = 0;
+handle.setAttribute('role', 'slider');
+handle.setAttribute('aria-label', 'Time shown on the globe');
+const nowBtn = el('button', 'scrub-back', row);
+nowBtn.type = 'button';
+nowBtn.textContent = 'Now';
+nowBtn.hidden = true;
+const labels = el('div', 'scrub-days', track);
+
+const fDay = new Intl.DateTimeFormat([], { weekday: 'short', day: 'numeric', month: 'short' });
+const fTime = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
+const fWeek = new Intl.DateTimeFormat([], { weekday: 'short' });
+const pos = t => (t - range.a) / (range.b - range.a) * 100;
+const rel = ms => {
+  const m = Math.round(Math.abs(ms) / 60000);
+  const txt = m < 60 ? m + ' min' : Math.round(m / 60) + ' h';
+  return ms > 0 ? 'in ' + txt : txt + ' ago';
+};
+
+// Day ticks, labels and the Kp bars: rebuilt when the range or the data changes.
+function layout() {
+  if (!range) return;
+  const tk = [], lb = [];
+  const d = new Date(range.a); d.setHours(24, 0, 0, 0);
+  let prev = range.a;
+  for (;; d.setDate(d.getDate() + 1)) {
+    const t = Math.min(d.getTime(), range.b);
+    if (t < range.b) { const i = document.createElement('i'); i.style.left = pos(t) + '%'; tk.push(i); }
+    // label each day segment that is long enough to read
+    if (t - prev >= 9 * HOUR) {
+      const s = document.createElement('span'), mid = new Date((prev + t) / 2);
+      s.style.left = pos((prev + t) / 2) + '%';
+      const wd = document.createElement('b'); wd.textContent = fWeek.format(mid);
+      const dn = document.createElement('em'); dn.textContent = ' ' + mid.getDate();
+      s.append(wd, dn);
+      lb.push(s);
+    }
+    prev = t;
+    if (t >= range.b) break;
+  }
+  ticks.replaceChildren(...tk);
+  labels.replaceChildren(...lb);
+  const now = Date.now();
+  bars.replaceChildren(...kpForecast.filter(r => r.t.getTime() + 3 * HOUR > range.a && r.t.getTime() < range.b).map(r => {
+    const s = document.createElement('i');
+    const a = Math.max(range.a, r.t.getTime()), b = Math.min(range.b, r.t.getTime() + 3 * HOUR);
+    s.style.left = pos(a) + '%';
+    s.style.width = 'calc(' + (pos(b) - pos(a)) + '% - 1px)';
+    s.style.height = Math.max(1, r.kp / 9 * 100) + '%';
+    if (r.kp >= 4) s.className = 'hi';
+    if (r.t.getTime() > now) s.classList.add('ahead');
+    return s;
+  }));
+  handle.setAttribute('aria-valuemin', String(Math.round((range.a - now) / HOUR)));
+  handle.setAttribute('aria-valuemax', String(Math.round((range.b - now) / HOUR)));
+}
+
+function draw() {
+  if (!range) return;
+  const now = Date.now(), t = at == null ? now : at, live = at == null;
+  const pNow = pos(now), pT = pos(t);
+  handle.style.left = pT + '%';
+  nowMark.style.left = pNow + '%';
+  span.style.left = Math.min(pNow, pT) + '%';
+  span.style.width = Math.abs(pT - pNow) + '%';
+  root.classList.toggle('is-live', live);
+  nowBtn.hidden = live;
+  const d = new Date(t);
+  whenMain.textContent = live ? 'Now, ' + fTime.format(d) : fDay.format(d) + ', ' + fTime.format(d);
+  whenRel.textContent = live ? '' : rel(t - now);
+  const kp = kpAt(t);
+  kpText.textContent = !live && kp != null ? 'Kp ' + kp.toFixed(1) : '';
+  srcText.textContent = live ? (typeof snapshotAt !== 'undefined' && snapshotAt ? 'NOAA forecast, saved snapshot' : 'Live NOAA forecast') : t > now ? 'Modelled from the Kp forecast' : 'Modelled from observed Kp';
+  handle.setAttribute('aria-valuenow', String(Math.round((t - now) / HOUR)));
+  handle.setAttribute('aria-valuetext', (live ? 'Now' : fDay.format(d) + ', ' + fTime.format(d) + ', ' + rel(t - now)) + '. ' + srcText.textContent);
+  playBtn.classList.toggle('on', playing);
+  playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play through time');
+}
+
+function setup() {
+  range = computeRange();
+  root.hidden = !range;
+  if (!range) {
+    playing = false; at = null;
+    if (!isLive()) setViewTime(null);
+    showGrid(null);
+    return;
+  }
+  layout();
+  show(at);
+}
+
+// ---------- Input ----------
+const timeAtX = x => {
+  const r = track.getBoundingClientRect();
+  const t = range.a + Math.max(0, Math.min(1, (x - r.left) / r.width)) * (range.b - range.a);
+  return Math.round(t / (15 * 60000)) * 15 * 60000;
+};
+let dragging = false;
+track.addEventListener('pointerdown', e => {
+  if (!range || e.button !== 0) return;
+  e.preventDefault();
+  stop();
+  dragging = true;
+  track.setPointerCapture(e.pointerId);
+  root.classList.add('dragging');
+  handle.focus({ preventScroll: true });
+  pending = timeAtX(e.clientX);
+});
+track.addEventListener('pointermove', e => { if (dragging) pending = timeAtX(e.clientX); });
+const endDrag = e => {
+  if (!dragging) return;
+  dragging = false;
+  root.classList.remove('dragging');
+  try { track.releasePointerCapture(e.pointerId); } catch (err) {}
+};
+track.addEventListener('pointerup', endDrag);
+track.addEventListener('pointercancel', endDrag);
+
+handle.addEventListener('keydown', e => {
+  if (!range) return;
+  const now = Date.now(), t = at == null ? now : at;
+  let next;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowUp') next = t + HOUR;
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') next = t - HOUR;
+  else if (e.key === 'PageUp') next = t + 6 * HOUR;
+  else if (e.key === 'PageDown') next = t - 6 * HOUR;
+  else if (e.key === 'Home') next = range.a;
+  else if (e.key === 'End') next = range.b;
+  else if (e.key === 'Escape' && at != null) next = null;
+  else return;
+  e.preventDefault();
+  stop();
+  show(next);
+});
+
+function stop() { if (playing) { playing = false; draw(); } }
+playBtn.addEventListener('click', () => {
+  if (!range) return;
+  if (playing) { playing = false; if (at != null && Math.abs(at - Date.now()) < SNAP) show(null); else draw(); return; }
+  // From the end, start over from the beginning; otherwise carry on from where the handle is.
+  if (at != null && at >= range.b - HOUR) at = range.a;
+  playing = true;
+  stepClock = 0;
+  show(at == null ? Date.now() : at);
+});
+nowBtn.addEventListener('click', () => { stop(); show(null); handle.focus({ preventScroll: true }); });
+
+HOOKS.frame.push((seconds, dt) => {
+  if (pending !== undefined) { const t = pending; pending = undefined; show(t); return; }
+  if (!playing || !range) return;
+  let t = at == null ? Date.now() : at;
+  if (reducedMotion) {
+    // jump three hours at a time instead of sliding
+    stepClock += dt;
+    if (stepClock < 0.35) return;
+    stepClock = 0;
+    t += 3 * HOUR;
+  } else t += Math.min(dt, 0.25) * (range.b - range.a) / PLAY_SECONDS;
+  if (t >= range.b) { t = range.b; playing = false; }
+  show(t);
+});
+
+HOOKS.ready.push(() => { $('slot-bottom').append(root); setup(); });
+// After every refresh: rebuild the timeline, and when live make sure the globe shows the new live grid.
+HOOKS.data.push(() => {
+  if (!root.isConnected) return;
+  setup();
+  keepPanelLive();
+});
+HOOKS.minute.push(() => {
+  if (!range) return;
+  range = computeRange() || range;
+  layout();
+  if (at != null) show(at); else draw();
+  keepPanelLive();
+});
+HOOKS.place.push(() => keepPanelLive());
+
+}
+
+// ---------- Feature: ground ----------
+{
+// ---------- View from the ground ----------
+// A full-window sky panorama for the selected place. The aurora is placed by geometry:
+// for every view direction we follow the line of sight up through the 100 to 300 km band
+// where the light is emitted, look up the forecast under each step and add it up.
+// That field is worked out into a small buffer only when the inputs change; the sky,
+// stars, rays and motion are drawn on top of it each frame by one shader.
+const GV = {
+  open: false, ok: true, dirty: true, guidesDirty: true, lastCalc: 0,
+  az: 0, elOff: 0, degPx: 0.1, groundPx: 200, W: 0, H: 0,
+  sunEl: 0, sunAz: 0, moon: null, info: null, cloudToken: 0, cloud: null,
+  renderer: null, mat: null, scene: null, cam: null, returnFocus: null,
+};
+const GV_FW = 360, GV_FH = 91;                       // 1 degree of azimuth x 1 degree of elevation (0 to 90)
+const gvLow = new Float32Array(GV_FW * GV_FH);
+const gvHigh = new Float32Array(GV_FW * GV_FH);
+const gvMaxP = new Float32Array(GV_FW * GV_FH);
+const gvBytes = new Uint8Array(GV_FW * GV_FH * 4);
+const GV_R = 6371;
+const GV_WORDS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+const GV_LABELS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const gvWord = az => GV_WORDS[Math.round((((az % 360) + 360) % 360) / 45) % 8];
+const gvWrap = d => ((d % 360) + 540) % 360 - 180;
+
+// ---- DOM ----
+const gvBtn = document.createElement('button');
+gvBtn.type = 'button'; gvBtn.className = 'gv-open'; gvBtn.hidden = true;
+gvBtn.innerHTML = '<svg width="18" height="12" viewBox="0 0 18 12" aria-hidden="true"><path d="M1 11h16" stroke="currentColor" stroke-width="1.2"/><path d="M3.5 11a5.5 5.5 0 0 1 11 0" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="1.6 1.8"/></svg>';
+const gvBtnText = document.createElement('span'); gvBtnText.textContent = 'View from the ground';
+gvBtn.append(gvBtnText);
+$('slot-spot').append(gvBtn);
+
+const gvRoot = document.createElement('div');
+gvRoot.className = 'gv'; gvRoot.hidden = true;
+gvRoot.setAttribute('role', 'dialog'); gvRoot.setAttribute('aria-modal', 'true'); gvRoot.setAttribute('aria-labelledby', 'gvTitle');
+const gvSky = document.createElement('canvas'); gvSky.className = 'gv-sky';
+const gvGuides = document.createElement('canvas'); gvGuides.className = 'gv-guides'; gvGuides.setAttribute('aria-hidden', 'true');
+const gvHead = document.createElement('header'); gvHead.className = 'gv-head';
+const gvHeadText = document.createElement('div');
+const gvEyebrow = document.createElement('div'); gvEyebrow.className = 'gv-eyebrow'; gvEyebrow.textContent = 'View from the ground';
+const gvTitle = document.createElement('div'); gvTitle.className = 'gv-name'; gvTitle.id = 'gvTitle';
+const gvMeta = document.createElement('div'); gvMeta.className = 'gv-meta';
+gvHeadText.append(gvEyebrow, gvTitle, gvMeta);
+const gvClose = document.createElement('button'); gvClose.type = 'button'; gvClose.className = 'gv-close';
+gvClose.setAttribute('aria-label', 'Close the view from the ground');
+gvClose.innerHTML = '<span>Close</span><i aria-hidden="true"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 1l8 8M9 1l-8 8" stroke="currentColor" stroke-width="1.3"/></svg></i>';
+gvHead.append(gvHeadText, gvClose);
+const gvFoot = document.createElement('div'); gvFoot.className = 'gv-foot';
+const gvSummary = document.createElement('p'); gvSummary.className = 'gv-summary'; gvSummary.setAttribute('aria-live', 'polite');
+const gvFine = document.createElement('p'); gvFine.className = 'gv-fine';
+gvFoot.append(gvSummary, gvFine);
+gvRoot.append(gvSky, gvGuides, gvHead, gvFoot);
+$('slot-overlay').append(gvRoot);
+
+// ---- Sky shader ----
+function gvBuild() {
+  try {
+    const r = new THREE.WebGLRenderer({ canvas: gvSky, antialias: false, alpha: false, powerPreference: 'high-performance' });
+    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    const tex = new THREE.DataTexture(gvBytes, GV_FW, GV_FH, THREE.RGBAFormat);
+    tex.magFilter = tex.minFilter = THREE.LinearFilter;
+    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.needsUpdate = true;
+    const U = {
+      field: { value: tex }, res: { value: new THREE.Vector2(1, 1) }, degPx: { value: 0.1 },
+      cAz: { value: 0 }, cEl: { value: 0 }, time: { value: 0 },
+      sunEl: { value: -30 }, sunAz: { value: 0 }, auroraVis: { value: 1 }, starVis: { value: 1 },
+      moon: { value: new THREE.Vector4(0, -90, 0, 0) }, seed: { value: 0 },
+    };
+    const mat = new THREE.ShaderMaterial({
+      uniforms: U, depthTest: false, depthWrite: false,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `precision highp float;
+        uniform sampler2D field; uniform vec2 res; uniform float degPx, cAz, cEl, time, sunEl, sunAz, auroraVis, starVis, seed;
+        uniform vec4 moon;   // az, alt, illuminated fraction, on
+        varying vec2 vUv;
+        const float D = 0.01745329;
+        float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }
+        // noise that wraps cleanly all the way round the horizon
+        vec2 circ(float az, float r){ return vec2(cos(az * D), sin(az * D)) * r; }
+        vec3 dirOf(float az, float el){ return vec3(sin(az * D) * cos(el * D), cos(az * D) * cos(el * D), sin(el * D)); }
+        void main(){
+          vec2 px = vUv * res;
+          float az = cAz + (px.x - res.x * 0.5) * degPx;
+          float el = cEl + (px.y - res.y * 0.5) * degPx;
+          float e = clamp(el, 0.0, 90.0);
+          float hor = exp(-e / 13.0);
+          // sky by sun elevation: night, twilight, day
+          float tw = smoothstep(-18.0, -1.0, sunEl), dy = smoothstep(-3.0, 8.0, sunEl);
+          vec3 night = mix(vec3(0.005, 0.008, 0.018), vec3(0.020, 0.028, 0.045), hor);
+          vec3 twi = mix(vec3(0.05, 0.08, 0.17), vec3(0.36, 0.33, 0.40), hor);
+          vec3 day = mix(vec3(0.22, 0.38, 0.60), vec3(0.56, 0.65, 0.76), pow(hor, 0.7));
+          vec3 sky = mix(night, twi, tw * tw);
+          sky = mix(sky, day, dy);
+          float dAz = abs(mod(az - sunAz + 540.0, 360.0) - 180.0);
+          sky += vec3(0.50, 0.24, 0.10) * exp(-dAz / 55.0) * exp(-e / 9.0) * smoothstep(-18.0, -2.0, sunEl) * (1.0 - 0.7 * dy) * 0.7;
+          vec3 v = dirOf(az, el);
+          float sunAng = acos(clamp(dot(v, dirOf(sunAz, sunEl)), -1.0, 1.0)) / D;
+          sky += vec3(1.0, 0.94, 0.82) * (smoothstep(0.7, 0.45, sunAng) * 0.6 + exp(-sunAng / 10.0) * 0.16) * smoothstep(-1.0, 1.0, sunEl);
+          // moonlight on the sky, then the moon itself
+          float moonUp = moon.w * smoothstep(-1.0, 3.0, moon.y);
+          sky += vec3(0.018, 0.028, 0.048) * moon.z * moonUp * (1.0 - dy);
+          float moonAng = acos(clamp(dot(v, dirOf(moon.x, moon.y)), -1.0, 1.0)) / D;
+          sky += vec3(0.6, 0.65, 0.75) * exp(-moonAng / 5.0) * 0.08 * moon.z * moon.w * (1.0 - dy);
+          vec3 col = sky;
+          // stars
+          if (starVis > 0.0) {
+            float cs = 0.55;
+            vec2 q = vec2(mod(az, 360.0), el) / cs, cell = floor(q);
+            float h = hash(cell + 3.1);
+            if (h > 0.74) {
+              vec2 o = vec2(hash(cell + 11.3), hash(cell + 27.7)) * 0.7 + 0.15;
+              float dist = length((q - cell - o) * cs / degPx);
+              float b = pow(hash(cell + 5.1), 9.0);
+              float r = 0.45 + 1.4 * b;
+              float tws = 0.85 + 0.15 * sin(time * (1.0 + 3.0 * hash(cell + 9.0)) + h * 40.0);
+              float a = smoothstep(r + 0.7, r * 0.2, dist) * (0.08 + 1.3 * b) * tws;
+              vec3 tint = mix(vec3(1.0, 0.86, 0.72), vec3(0.78, 0.86, 1.0), hash(cell + 17.0));
+              col += tint * a * starVis * smoothstep(0.0, 14.0, el);
+            }
+          }
+          // aurora from the precomputed field, with soft vertical rays that drift
+          if (el > 0.0 && auroraVis > 0.0) {
+            float sway = 1.3 * sin(time * 0.11 + el * 0.07) + 0.9 * sin(time * 0.07 + az * D * 3.0);
+            float azS = az + sway;
+            vec4 f = texture2D(field, vec2(mod(azS, 360.0) / 360.0, (e + 0.5) / 91.0));
+            float lo = f.r * f.r * 4.0, hi = f.g * f.g * 4.0, pm = f.b;
+            if (lo + hi > 0.0003) {
+              float azR = azS + time * 0.5;
+              float n1 = noise(circ(azR, 24.0) + vec2(el * 0.015, time * 0.05));
+              float n2 = noise(circ(azR, 80.0) + vec2(el * 0.04, -time * 0.12));
+              float rays = 0.6 * n1 + 0.4 * n2;
+              rays = 0.18 + 1.5 * rays * rays;
+              rays = mix(rays, 0.8, smoothstep(25.0, 75.0, el) * 0.55);   // overhead light is more diffuse
+              // slow arcs and patches across the sky, so a broad forecast does not read as a flat wash
+              float arcs = 0.45 + 0.85 * noise(circ(azR * 0.5 + 40.0, 2.5) + vec2(0.0, el * 0.09 + time * 0.015));
+              float breathe = 0.9 + 0.1 * sin(time * 0.3 + n1 * 3.0);
+              vec3 lowC = mix(vec3(0.02, 1.0, 0.22), vec3(0.6, 1.0, 0.09), smoothstep(0.3, 0.6, pm));
+              lowC = mix(lowC, vec3(1.0, 0.13, 0.55), smoothstep(0.6, 1.0, pm));
+              vec3 c = (lowC * lo + vec3(0.30, 0.06, 1.0) * hi * 0.55) * rays * arcs * breathe * 0.75;
+              float L = max(max(c.r, c.g), max(c.b, 1e-4));
+              col += c * (1.0 - exp(-L)) / L * auroraVis;
+            }
+          }
+          // the moon disc, lit on the side facing the sun
+          if (moon.w > 0.0 && moonAng < 1.6) {
+            float dx = mod(az - moon.x + 540.0, 360.0) - 180.0; dx *= cos(moon.y * D);
+            vec2 m = vec2(dx, el - moon.y) / 0.75;
+            float rr = length(m);
+            if (rr < 1.15) {
+              float side = sin((sunAz - moon.x) * D) >= 0.0 ? 1.0 : -1.0;
+              float edge = (1.0 - 2.0 * moon.z) * sqrt(max(0.0, 1.0 - m.y * m.y));
+              float lit = smoothstep(edge - 0.08, edge + 0.08, m.x * side);
+              vec3 mc = mix(vec3(0.05, 0.055, 0.07), vec3(0.93, 0.91, 0.84), lit);
+              col = mix(col, max(col, mc), smoothstep(1.0, 0.94, rr));
+            }
+          }
+          // horizon silhouette: low rolling hills
+          float ridge = 0.35 + 1.7 * (0.65 * noise(circ(az, 4.0) + seed) + 0.35 * noise(circ(az, 14.0) + seed * 1.7)) + 0.25 * noise(circ(az, 90.0) + seed);
+          vec3 ground = mix(vec3(0.010, 0.012, 0.018), vec3(0.003, 0.004, 0.007), smoothstep(0.0, 6.0, ridge - el));
+          ground += vec3(0.012, 0.014, 0.016) * dy;
+          ground += sky * 0.04 * exp(-max(ridge - el, 0.0) / 1.2);
+          col = mix(ground, col, smoothstep(ridge - degPx * 0.8, ridge + degPx * 0.8, el));
+          gl_FragColor = vec4(col, 1.0);
+          #include <colorspace_fragment>
+        }`,
+    });
+    const scene2 = new THREE.Scene();
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+    quad.frustumCulled = false;
+    scene2.add(quad);
+    GV.renderer = r; GV.mat = mat; GV.tex = tex; GV.scene = scene2; GV.cam = new THREE.Camera();
+    return true;
+  } catch (e) {
+    console.warn('ground view unavailable', e);
+    GV.ok = false; gvBtn.hidden = true;
+    return false;
+  }
+}
+
+// ---- Geometry: the aurora field seen from the observer ----
+function gvSource() {
+  // follow whatever the globe is showing (for example a modelled grid while scrubbing in time)
+  try { if (shownGrid) return shownGrid; } catch (e) {}
+  return grid;
+}
+function gvSample(src, lat, lon) {
+  const y = Math.max(0, Math.min(180, lat + 90)), j0 = Math.min(179, Math.floor(y)), fy = y - j0;
+  const x = ((lon % 360) + 360) % 360, i0 = Math.floor(x) % 360, i1 = (i0 + 1) % 360, fx = x - Math.floor(x);
+  const a = src[j0 * 360 + i0], b = src[j0 * 360 + i1], c = src[(j0 + 1) * 360 + i0], d = src[(j0 + 1) * 360 + i1];
+  return (a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy;
+}
+function gvComputeField(lat, lon) {
+  const src = gvSource();
+  const p = lat * DEG, l = lon * DEG, cp = Math.cos(p), sp = Math.sin(p), cl = Math.cos(l), sl = Math.sin(l);
+  const up = [cp * cl, cp * sl, sp], east = [-sl, cl, 0], north = [-sp * cl, -sp * sl, cp];
+  const STEPS = 18, NORM = 45;   // NORM: the low band seen straight up through a 100% cell adds up to about 1
+  const sAt = (h, se) => -GV_R * se + Math.sqrt(GV_R * GV_R * se * se + h * h + 2 * GV_R * h);
+  for (let ai = 0; ai < GV_FW; ai++) {
+    const az = ai * DEG, sa = Math.sin(az), ca = Math.cos(az);
+    const hx = east[0] * sa + north[0] * ca, hy = east[1] * sa + north[1] * ca, hz = east[2] * sa + north[2] * ca;
+    for (let ei = 0; ei < GV_FH; ei++) {
+      const el = Math.max(0.25, ei) * DEG, se = Math.sin(el), ce = Math.cos(el);
+      const s0 = sAt(100, se), s1 = sAt(300, se), ds = (s1 - s0) / STEPS;
+      let lo = 0, hi = 0, mp = 0;
+      for (let k = 0; k < STEPS; k++) {
+        const s = s0 + (k + 0.5) * ds, a = GV_R + s * se, b = s * ce;
+        const X = a * up[0] + b * hx, Y = a * up[1] + b * hy, Z = a * up[2] + b * hz;
+        const r = Math.sqrt(a * a + b * b), h = r - GV_R;
+        const pr = gvSample(src, Math.asin(Z / r) / DEG, Math.atan2(Y, X) / DEG) / 100;
+        if (pr <= 0.004) continue;
+        const tl = (h - 118) / 38, th = (h - 225) / 60;
+        lo += pr * Math.exp(-tl * tl) * ds;
+        hi += pr * 0.4 * Math.exp(-th * th) * ds;
+        if (pr > mp) mp = pr;
+      }
+      // light from near the horizon passes through much more air
+      const elD = Math.max(0.25, ei);
+      const airmass = 1 / (Math.sin(elD * DEG) + 0.50572 * Math.pow(elD + 6.07995, -1.6364));
+      const ext = Math.exp(-0.06 * (airmass - 1));
+      const k = ei * GV_FW + ai;
+      gvLow[k] = lo / NORM * ext; gvHigh[k] = hi / NORM * ext; gvMaxP[k] = mp;
+      gvBytes[k * 4] = Math.round(255 * Math.sqrt(Math.min(gvLow[k], 4) / 4));
+      gvBytes[k * 4 + 1] = Math.round(255 * Math.sqrt(Math.min(gvHigh[k], 4) / 4));
+      gvBytes[k * 4 + 2] = Math.round(255 * Math.min(1, mp));
+      gvBytes[k * 4 + 3] = 255;
+    }
+  }
+  if (GV.tex) GV.tex.needsUpdate = true;
+}
+
+// Where the light sits: brightest direction, how high its top reaches, how wide it spreads.
+const GV_T = 0.025, GV_MIN_P = 0.04;
+function gvAnalyse() {
+  const tot = k => gvLow[k] + 0.6 * gvHigh[k];
+  let best = -1, bestV = 0;
+  const colMax = new Float32Array(GV_FW);
+  for (let ei = 2; ei < GV_FH; ei++) for (let ai = 0; ai < GV_FW; ai++) {
+    const k = ei * GV_FW + ai, v = gvMaxP[k] >= GV_MIN_P ? tot(k) : 0;
+    if (v > colMax[ai]) colMax[ai] = v;
+    if (v > bestV) { bestV = v; best = k; }
+  }
+  if (best < 0 || bestV < GV_T) return { visible: false };
+  const peakAz = best % GV_FW, peakEl = Math.floor(best / GV_FW);
+  // top of the glow near the brightest azimuth
+  let top = peakEl;
+  for (let d = -8; d <= 8; d++) {
+    const ai = (peakAz + d + 360) % 360;
+    let cm = 0; for (let ei = 2; ei < GV_FH; ei++) cm = Math.max(cm, tot(ei * GV_FW + ai));
+    for (let ei = GV_FH - 1; ei >= 2; ei--) { const k = ei * GV_FW + ai; if (gvMaxP[k] >= GV_MIN_P && tot(k) >= Math.max(GV_T, 0.25 * cm)) { top = Math.max(top, ei); break; } }
+  }
+  // azimuth spread around the peak
+  let left = 0, right = 0;
+  while (left < 180 && colMax[(peakAz - left - 1 + 360) % 360] >= GV_T) left++;
+  while (right < 180 && colMax[(peakAz + right + 1) % 360] >= GV_T) right++;
+  const zen = tot(90 * GV_FW) >= GV_T && gvMaxP[90 * GV_FW] >= GV_MIN_P;
+  let pMax = 0; for (let k = 0; k < gvMaxP.length; k++) if (gvMaxP[k] > pMax) pMax = gvMaxP[k];
+  return { visible: true, peakAz, peakEl, top, from: peakAz - left, to: peakAz + right, all: left + right >= 300, zenith: zen, pMax };
+}
+
+function gvPoleBearing(lat, lon) {
+  // face the pole the oval sits around: north in the northern hemisphere, south in the southern
+  return geomagLat(lat, lon) < 0 ? 180 : 0;
+}
+function gvSun(lat, lon, date) {
+  const s = subsolar(date), p = lat * DEG, l = lon * DEG, q = s.lat * DEG, m = s.lon * DEG;
+  const S = [Math.cos(q) * Math.cos(m), Math.cos(q) * Math.sin(m), Math.sin(q)];
+  const e = -Math.sin(l) * S[0] + Math.cos(l) * S[1];
+  const n = -Math.sin(p) * Math.cos(l) * S[0] - Math.sin(p) * Math.sin(l) * S[1] + Math.cos(p) * S[2];
+  return { el: sunElevation(lat, lon, date), az: (Math.atan2(e, n) / DEG + 360) % 360 };
+}
+function gvMoon(lat, lon, date) {
+  try {
+    const M = SHARED.moon;
+    if (!M || typeof M.altAz !== 'function') return null;
+    const aa = M.altAz(lat, lon, date);
+    if (!aa || !Number.isFinite(aa.alt) || !Number.isFinite(aa.az)) return null;
+    let illum = 0.5;
+    if (typeof M.phase === 'function') { const ph = M.phase(date); if (ph && Number.isFinite(ph.illum)) illum = Math.max(0, Math.min(1, ph.illum)); }
+    return { alt: aa.alt, az: ((aa.az % 360) + 360) % 360, illum };
+  } catch (e) { return null; }
+}
+function gvCloud(lat, lon, date) {
+  const token = ++GV.cloudToken;
+  GV.cloud = null;
+  try {
+    const C = SHARED.clouds;
+    if (!C || typeof C.coverAt !== 'function') return;
+    Promise.resolve(C.coverAt(lat, lon, date)).then(v => {
+      if (token !== GV.cloudToken) return;
+      if (v && typeof v === 'object') v = [v.cover, v.pct, v.percent, v.total, v.value].find(Number.isFinite);
+      if (!Number.isFinite(v)) return;
+      GV.cloud = Math.round(v <= 1 ? v * 100 : v);
+      gvText();
+    }).catch(() => {});
+  } catch (e) {}
+}
+
+// ---- Words ----
+function gvText() {
+  if (!selected) return;
+  const a = GV.info || { visible: false }, s = GV.sunEl, parts = [];
+  const where = a.visible ? (a.all ? 'all around the sky' : (a.to - a.from >= 70 ? 'from the ' + gvWord(a.from) + ' round to the ' + gvWord(a.to) : '')) : '';
+  if (s > -0.8) {
+    parts.push('The sun is up here, so the aurora cannot be seen.');
+    if (a.visible) parts.push('The forecast does put some to the ' + gvWord(a.peakAz) + ' right now, hidden by daylight.');
+  } else if (!a.visible) {
+    parts.push('Nothing above your horizon right now.');
+    if (s > -12) parts.push('The sky is still in twilight here.');
+  } else {
+    if (s > -6) parts.push('The sky is still bright with twilight, so only a strong display would show.');
+    if (a.zenith || a.top >= 60) {
+      parts.push('Aurora is forecast overhead. Look straight up, and toward the ' + gvWord(a.peakAz) + ' where it is brightest.');
+    } else if (a.peakEl < 18) {
+      parts.push('Look ' + gvWord(a.peakAz) + ', low on the horizon. The top of the glow would sit about ' + a.top + ' degrees up' + (where ? ', spread ' + where : '') + '.');
+    } else {
+      parts.push('Look ' + gvWord(a.peakAz) + ', about ' + a.peakEl + ' degrees up. The glow would reach about ' + a.top + ' degrees' + (where ? ', spread ' + where : '') + '.');
+    }
+    if (a.pMax < 0.1) parts.push('It would be faint, more likely to show on a camera than to the eye.');
+    if (s > -12 && s <= -6) parts.push('Twilight will wash out the fainter light.');
+    if (GV.moon && GV.moon.alt > 0 && GV.moon.illum > 0.6) parts.push('A bright moon is up, which will wash out some of it.');
+  }
+  if (GV.cloud != null) parts.push(GV.cloud >= 70 ? 'Cloud cover is about ' + GV.cloud + '%, which would likely hide it.' : 'Cloud cover is about ' + GV.cloud + '%.');
+  gvSummary.textContent = parts.join(' ');
+  if (GV.open) gvLayout();
+  gvFine.textContent = 'An illustration worked out from ' + (snapshotAt ? 'a saved snapshot of ' : '') + 'NOAA\'s forecast, not a photograph. Light shown 100 to 300 km up' + (isLive() ? '' : ', for the time you picked') + '. Drag to look around.';
+}
+function gvMeta2() {
+  if (!selected) return;
+  const t = viewTime(), f = zoned(selected.tz);
+  const s = Math.round(GV.sunEl);
+  const sun = s > 0 ? 'sun ' + s + '° up' : s === 0 ? 'sun on the horizon' : 'sun ' + (-s) + '° below the horizon';
+  gvMeta.textContent = 'Facing ' + gvWord(GV.az) + ' · ' + (isLive() ? '' : f.day.format(t) + ', ') + f.time.format(t) + (selected.tz ? ' local time' : ' your time') + ' · ' + sun;
+}
+
+// ---- Layout and drawing ----
+function gvLayout() {
+  const W = window.innerWidth, H = window.innerHeight;
+  const sized = W !== GV.W || H !== GV.H;
+  GV.W = W; GV.H = H;
+  // leave room under the horizon for the compass strip and the summary
+  GV.groundPx = Math.round(Math.max(H * 0.2, gvFoot.offsetHeight + 70));
+  GV.degPx = Math.min(130 / W, 84 / Math.max(200, H - GV.groundPx));
+  if (sized || !GV.sized) {
+    GV.sized = true;
+    if (GV.renderer) { GV.renderer.setSize(W, H, false); GV.mat.uniforms.res.value.set(W, H); }
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    gvGuides.width = Math.round(W * dpr); gvGuides.height = Math.round(H * dpr);
+    GV.dpr = dpr;
+  }
+  gvClampEl();
+  GV.guidesDirty = true;
+}
+const gvCenterEl = () => (GV.H / 2 - GV.groundPx) * GV.degPx + GV.elOff;
+function gvClampEl() {
+  const topEl0 = (GV.H - GV.groundPx) * GV.degPx;
+  GV.elOff = Math.max(0, Math.min(Math.max(0, 92 - topEl0), GV.elOff));
+  // once the horizon drops behind the summary, give the text a dark backing
+  gvRoot.classList.toggle('lifted', GV.elOff * 1 / GV.degPx > 40);
+}
+function gvDrawGuides() {
+  const g = gvGuides.getContext('2d'), W = GV.W, H = GV.H, dp = GV.degPx, cEl = gvCenterEl();
+  g.setTransform(GV.dpr, 0, 0, GV.dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const yOf = el => H / 2 - (el - cEl) / dp;
+  const xOf = az => W / 2 + gvWrap(az - GV.az) / dp;
+  const day = GV.sunEl > -0.8;
+  const ink = day ? 'rgba(10,14,24,' : 'rgba(244,241,234,';
+  g.font = '500 10.5px ' + getComputedStyle(document.body).getPropertyValue('--font-body');
+  g.textBaseline = 'alphabetic';
+  const headBottom = gvHead.getBoundingClientRect().bottom + 8;
+  // elevation guides
+  for (const el of [10, 30, 60]) {
+    const y = Math.round(yOf(el)) + 0.5;
+    if (y < 0 || y > H) continue;
+    g.strokeStyle = ink + '0.13)'; g.lineWidth = 1; g.setLineDash([2, 5]);
+    g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+    g.setLineDash([]);
+    if (y - 6 > headBottom) { g.fillStyle = ink + '0.5)'; g.fillText(el + '°', 20, y - 6); }
+  }
+  // compass strip just under the horizon
+  const y0 = yOf(0);
+  if (y0 < H - 10) {
+    const span = W * dp / 2 + 5;
+    for (let a = Math.ceil((GV.az - span) / 5) * 5; a <= GV.az + span; a += 5) {
+      const x = Math.round(xOf(a)) + 0.5, n = ((a % 360) + 360) % 360;
+      const major = n % 45 === 0, mid = n % 15 === 0;
+      g.strokeStyle = 'rgba(244,241,234,' + (major ? 0.55 : mid ? 0.28 : 0.14) + ')';
+      g.beginPath(); g.moveTo(x, y0 + 10); g.lineTo(x, y0 + 10 + (major ? 7 : mid ? 5 : 3)); g.stroke();
+      if (major) {
+        const label = GV_LABELS[n / 45];
+        g.fillStyle = n === 0 ? 'rgba(244,241,234,0.95)' : 'rgba(244,241,234,0.62)';
+        if ('letterSpacing' in g) g.letterSpacing = '0.18em';
+        const w = g.measureText(label).width;
+        g.fillText(label, x - w / 2 + 1, y0 + 34);
+        if ('letterSpacing' in g) g.letterSpacing = '0px';
+      } else if (mid) {
+        g.fillStyle = 'rgba(244,241,234,0.32)';
+        const t = String(n), w = g.measureText(t).width;
+        g.fillText(t, x - w / 2, y0 + 34);
+      }
+    }
+  }
+  // where to look: brightest bearing and the top of the glow
+  const a = GV.info;
+  if (a && a.visible && !day) {
+    const x = Math.round(xOf(a.peakAz)) + 0.5;
+    if (x > 0 && x < W) {
+      const yt = yOf(a.top);
+      g.strokeStyle = 'rgba(111,242,180,0.55)'; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(x - 9, Math.round(yt) + 0.5); g.lineTo(x + 9, Math.round(yt) + 0.5); g.stroke();
+      g.fillStyle = 'rgba(111,242,180,0.9)';
+      const label = 'Top of glow ' + a.top + '°';
+      const tx = Math.min(W - g.measureText(label).width - 16, x + 14);
+      if (yt - 4 > headBottom) g.fillText(label, tx, yt + 4);
+      g.beginPath(); g.arc(x, y0 + 4, 2.5, 0, Math.PI * 2); g.fill();
+    }
+  }
+  GV.guidesDirty = false;
+}
+
+function gvRecompute() {
+  if (!selected || !haveGrid) return;
+  const t = viewTime();
+  const sun = gvSun(selected.lat, selected.lon, t);
+  GV.sunEl = sun.el; GV.sunAz = sun.az;
+  GV.moon = gvMoon(selected.lat, selected.lon, t);
+  gvComputeField(selected.lat, selected.lon);
+  GV.info = gvAnalyse();
+  if (GV.mat) {
+    const U = GV.mat.uniforms;
+    U.sunEl.value = sun.el; U.sunAz.value = sun.az;
+    U.auroraVis.value = 1 - THREE.MathUtils.smoothstep(sun.el, -15, -3);
+    U.starVis.value = (1 - THREE.MathUtils.smoothstep(sun.el, -16, -5)) * (GV.moon && GV.moon.alt > 0 ? 1 - 0.45 * GV.moon.illum : 1);
+    U.moon.value.set(GV.moon ? GV.moon.az : 0, GV.moon ? GV.moon.alt : -90, GV.moon ? GV.moon.illum : 0, GV.moon ? 1 : 0);
+    U.seed.value = (Math.abs(selected.lat * 7.3 + selected.lon * 3.1) % 50);
+  }
+  GV.dirty = false; GV.lastCalc = performance.now(); GV.guidesDirty = true;
+  gvText(); gvMeta2();
+}
+
+function gvOpen() {
+  if (!selected || (!GV.renderer && !gvBuild())) return;
+  GV.returnFocus = document.activeElement;
+  GV.open = true;
+  gvRoot.hidden = false;
+  document.body.classList.add('gv-on');
+  for (const el of [document.querySelector('.rail'), document.querySelector('.dock'), canvas]) if (el) el.inert = true;
+  gvTitle.textContent = selected.name;
+  GV.az = gvPoleBearing(selected.lat, selected.lon); GV.elOff = 0;
+  gvCloud(selected.lat, selected.lon, viewTime());
+  gvRecompute();
+  gvLayout();
+  gvClose.focus({ preventScroll: true });
+}
+function gvHide() {
+  if (!GV.open) return;
+  GV.open = false;
+  gvRoot.hidden = true;
+  document.body.classList.remove('gv-on');
+  for (const el of [document.querySelector('.rail'), document.querySelector('.dock'), canvas]) if (el) el.inert = false;
+  if (GV.returnFocus && GV.returnFocus.focus) GV.returnFocus.focus({ preventScroll: true }); else gvBtn.focus();
+}
+gvBtn.addEventListener('click', gvOpen);
+gvClose.addEventListener('click', gvHide);
+document.addEventListener('keydown', e => {
+  if (!GV.open) return;
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); gvHide(); }
+  else if (e.key === 'Tab') { e.preventDefault(); gvClose.focus(); }
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); GV.az = (GV.az + (e.key === 'ArrowLeft' ? -10 : 10) + 360) % 360; GV.guidesDirty = true; gvMeta2(); }
+  else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); GV.elOff += e.key === 'ArrowUp' ? 5 : -5; gvClampEl(); GV.guidesDirty = true; }
+}, true);
+window.addEventListener('resize', () => { if (GV.open) gvLayout(); });
+
+// drag to look around
+let gvDrag = null;
+gvRoot.addEventListener('pointerdown', e => {
+  if (e.target.closest('button')) return;
+  gvDrag = { x: e.clientX, y: e.clientY, az: GV.az, el: GV.elOff };
+  gvRoot.setPointerCapture(e.pointerId);
+  gvRoot.classList.add('dragging');
+});
+gvRoot.addEventListener('pointermove', e => {
+  if (!gvDrag) return;
+  GV.az = ((gvDrag.az - (e.clientX - gvDrag.x) * GV.degPx) % 360 + 360) % 360;
+  GV.elOff = gvDrag.el + (e.clientY - gvDrag.y) * GV.degPx;
+  gvClampEl();
+  GV.guidesDirty = true;
+  gvMeta2();
+});
+const gvEnd = () => { gvDrag = null; gvRoot.classList.remove('dragging'); };
+gvRoot.addEventListener('pointerup', gvEnd);
+gvRoot.addEventListener('pointercancel', gvEnd);
+gvRoot.addEventListener('wheel', e => e.preventDefault(), { passive: false });
+
+HOOKS.ready.push(() => { if (GV.ok) gvBtn.hidden = false; });
+HOOKS.data.push(() => { GV.dirty = true; });
+HOOKS.time.push(() => { GV.dirty = true; if (GV.open && selected && !isLive()) gvCloud(selected.lat, selected.lon, viewTime()); });
+HOOKS.place.push(p => {
+  if (!GV.open || !p) return;
+  gvTitle.textContent = p.name;
+  GV.az = gvPoleBearing(p.lat, p.lon); GV.elOff = 0;
+  gvCloud(p.lat, p.lon, viewTime());
+  GV.dirty = true; GV.lastCalc = 0;
+});
+HOOKS.frame.push(seconds => {
+  if (!GV.open || !GV.renderer) return;
+  if (GV.dirty && performance.now() - GV.lastCalc > 250) gvRecompute();
+  const U = GV.mat.uniforms;
+  U.time.value = reducedMotion ? 0 : seconds;
+  U.degPx.value = GV.degPx; U.cAz.value = GV.az; U.cEl.value = gvCenterEl();
+  GV.renderer.render(GV.scene, GV.cam);
+  if (GV.guidesDirty) gvDrawGuides();
+});
+
+SHARED.ground = { open: gvOpen, close: gvHide, isOpen: () => GV.open };
+
+}
+
+// ---------- Feature: intro ----------
+{
+// Opening flight: the page starts far out in space, drifts while the first forecast loads,
+// then makes one slow arcing approach to tonight's view over the selected place.
+// Plays once per browser session, never with #nointro, and not at all with reduced motion.
+const body = document.body;
+const DESKTOP = window.innerWidth > 760;
+let seen = false;
+try { seen = sessionStorage.getItem('aurora-intro') === '1'; } catch (e) {}
+const play = !reducedMotion && !seen && location.hash !== '#nointro';
+body.classList.add('intro-set');
+SHARED.intro = { playing: play };
+
+if (play) {
+  try { sessionStorage.setItem('aurora-intro', '1'); } catch (e) {}
+  body.classList.add('intro-hold');
+
+  const R = Math.PI / 180;
+  const FLIGHT = 4.4;            // seconds from commit to landing
+  const WAIT = 8;                // give up waiting for data after this long
+  const REVEAL_AT = 0.8;         // fraction of the flight when the panels start to fade in
+  const rEnd = DESKTOP ? 3.3 : 6.2;
+  const rStart = rEnd * (DESKTOP ? 7 : 4.2);
+
+  // Remember what the controls were doing, and keep them out of the way while flying.
+  const saved = { enabled: controls.enabled, autoRotate: controls.autoRotate, maxDistance: controls.maxDistance };
+  controls.enabled = false;
+  controls.autoRotate = false;
+  controls.maxDistance = Infinity;
+
+  // Camera pose in spherical terms (degrees, globe radii). Plain numbers, so nothing is allocated per frame.
+  const sun0 = subsolar(new Date());
+  const homeLon = sun0.lon + 180;              // the night side, as the core's opening view uses
+  const driftLon0 = homeLon - 150;
+  const cur = { lat: 8, lon: driftLon0, r: rStart };
+  const from = { lat: 0, lon: 0, r: 0 };
+  const to = { lat: 62, lon: homeLon, r: rEnd };
+  let phase = 'drift', start = -1, commitAt = 0, revealed = false;
+
+  const clampLat = lat => {
+    const a = Math.min(62, Math.max(50, Math.abs(lat)));
+    return lat < 0 ? -a : a;
+  };
+  const place = (lat, lon, r) => {
+    const p = lat * R, l = lon * R, c = Math.cos(p);
+    camera.position.set(r * c * Math.cos(l), r * Math.sin(p), -r * c * Math.sin(l));
+  };
+  const easeInOut = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  const smoother = t => t * t * t * (t * (t * 6 - 15) + 10);
+
+  // Skip control: quiet, bottom right.
+  const skip = document.createElement('button');
+  skip.type = 'button';
+  skip.className = 'intro-skip';
+  skip.textContent = 'Skip';
+  skip.setAttribute('aria-label', 'Skip the opening');
+  $('slot-overlay').append(skip);
+
+  function reveal() {
+    if (revealed) return;
+    revealed = true;
+    body.classList.remove('intro-hold');
+    body.classList.add('intro-reveal', 'intro-tagfade');
+    setTimeout(() => body.classList.remove('intro-tagfade'), 1800);
+  }
+
+  function commit(lat, lon) {
+    if (phase !== 'drift') return;
+    from.lat = cur.lat; from.lon = cur.lon; from.r = cur.r;
+    to.lat = lat; to.r = rEnd;
+    // Keep turning the way the drift was already going unless that is the long way round.
+    let d = (((lon - cur.lon) % 360) + 360) % 360;
+    if (d > 250) d -= 360;
+    to.lon = cur.lon + d;
+    phase = 'fly';
+    commitAt = -1;
+  }
+
+  function finish() {
+    if (phase === 'done') return;
+    phase = 'done';
+    place(to.lat, to.lon, to.r);
+    flyTarget = null;
+    controls.maxDistance = saved.maxDistance;
+    controls.autoRotate = saved.autoRotate;
+    controls.enabled = saved.enabled;
+    controls.update();
+    SHARED.intro.playing = false;
+    reveal();
+    skip.classList.add('gone');
+    setTimeout(() => skip.remove(), 600);
+    removeEventListener('pointerdown', onDown, true);
+    removeEventListener('wheel', onSkip, true);
+    removeEventListener('keydown', onSkip, true);
+  }
+
+  // Ending early lands straight on the final view. Use the selected place if there is one.
+  function jumpToEnd() {
+    if (phase === 'drift') {
+      if (selected && haveGrid) commit(clampLat(selected.lat), selected.lon);
+      else commit(62, tickSun().lon + 180);
+    }
+    finish();
+  }
+  function onSkip() { jumpToEnd(); }
+  // A tap that ends the intro should not also drop a pin where it landed, but a drag should carry on
+  // into turning the globe. So let the press through, and forget it if it turns out to be a click.
+  let swallowUp = false;
+  function onDown(e) {
+    if (e.target === skip) return;           // its own click handles it
+    swallowUp = e.target === canvas;
+    jumpToEnd();
+  }
+  addEventListener('pointerdown', onDown, true);
+  addEventListener('pointerup', () => {
+    if (swallowUp) { swallowUp = false; down = null; }
+  }, true);
+  addEventListener('wheel', onSkip, { capture: true, passive: true });
+  addEventListener('keydown', onSkip, true);
+  skip.addEventListener('click', jumpToEnd);
+
+  HOOKS.ready.push(() => {
+    if (selected) commit(clampLat(selected.lat), selected.lon);
+    else commit(62, tickSun().lon + 180);
+  });
+
+  // The first load finished but brought no forecast: no reason to keep waiting.
+  HOOKS.data.push(() => { if (!haveGrid) commit(62, tickSun().lon + 180); });
+
+  HOOKS.frame.push(seconds => {
+    if (phase === 'done') return;
+    if (start < 0) start = seconds;
+    const t = seconds - start;
+    flyTarget = null;             // nothing else steers the camera until we land
+
+    if (phase === 'drift') {
+      if (t > WAIT) { commit(62, tickSun().lon + 180); }
+      else {
+        // A slow sideways drift that eases in a little closer while the data loads.
+        const k = 1 - Math.exp(-t / 5);
+        cur.lat = 8 + 6 * k;
+        cur.lon = driftLon0 + 3.2 * t;
+        cur.r = rStart * (1 - 0.1 * k);
+      }
+    }
+    if (phase === 'fly') {
+      if (commitAt < 0) commitAt = seconds;
+      const u = Math.min(1, (seconds - commitAt) / FLIGHT);
+      // Turning leads and the approach follows, so the path bends round the globe instead of
+      // heading straight in. The distance is eased in log space so it closes at an even pace.
+      const a = easeInOut(Math.min(1, u / 0.9));
+      const z = smoother(u);
+      cur.lat = from.lat + (to.lat - from.lat) * a;
+      cur.lon = from.lon + (to.lon - from.lon) * a;
+      cur.r = from.r * Math.pow(to.r / from.r, z);
+      if (u >= REVEAL_AT) reveal();
+      if (u >= 1) { finish(); return; }
+    }
+    place(cur.lat, cur.lon, cur.r);
+  });
+}
+
+}
+
 // ---------- Start ----------
 resize();
 {
@@ -940,9 +2916,11 @@ resize();
   camera.position.copy(toVec(62, s.lon + 180).multiplyScalar(window.innerWidth > 760 ? 3.3 : 6.2));
   controls.update();
 }
-const t0 = performance.now();
+const t0 = performance.now(); let lastFrame = 0;
 function frame() {
-  auroraUniforms.time.value = reducedMotion ? 0 : (performance.now() - t0) / 1000;
+  const seconds = (performance.now() - t0) / 1000;
+  fire('frame', seconds, seconds - lastFrame); lastFrame = seconds;
+  auroraUniforms.time.value = reducedMotion ? 0 : seconds;
   if (flyTarget) {
     const dist = camera.position.length();
     const dir = camera.position.clone().normalize();
@@ -967,7 +2945,7 @@ function frame() {
     tag.style.opacity = facing > 1 / camera.position.length() + 0.04 ? 1 : 0;
     tag.style.transform = 'translate(' + ((p.x * 0.5 + 0.5) * window.innerWidth).toFixed(1) + 'px,' + ((-p.y * 0.5 + 0.5) * window.innerHeight).toFixed(1) + 'px) translateY(-50%)';
   } else tag.hidden = true;
-  renderer.render(scene, camera);
+  if (composer) composer.render(); else renderer.render(scene, camera);
 }
 window.__frame = frame;
 renderer.setAnimationLoop(frame);
