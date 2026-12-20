@@ -1,0 +1,30 @@
+/* Opening flight. Until the script decides whether to play it, keep the panels hidden so they
+ do not flash up and vanish again; if the script never runs they appear after a moment anyway. */
+body:not(.intro-set) .rail, body:not(.intro-set) .dock { opacity: 0; animation: intro-failsafe 0.6s 3s both; }
+@keyframes intro-failsafe { from { opacity: 0; } to { opacity: 1; } }
+
+body.intro-hold .rail, body.intro-hold .dock { opacity: 0; pointer-events: none; animation: none; }
+body.intro-hold .tag { opacity: 0 !important; }
+body.intro-hold #slot-overlay > :not(.intro-skip) { opacity: 0; pointer-events: none; }
+
+body.intro-reveal .rail { animation: intro-rail 1.3s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+body.intro-reveal .dock { animation: intro-dock 1.1s 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+body.intro-tagfade .tag { transition: opacity 0.9s 0.5s; }
+@keyframes intro-rail { from { opacity: 0; transform: translateX(-14px); } }
+@keyframes intro-dock { from { opacity: 0; translate: 0 10px; } }
+
+.intro-skip {
+position: fixed; right: 26px; bottom: 26px; z-index: 20;
+padding: 6px 2px; background: none; border: 0; cursor: pointer;
+color: var(--faint); font: 500 10.5px var(--font-body); letter-spacing: 0.18em; text-transform: uppercase;
+animation: intro-skip-in 0.8s 0.8s ease-out both; transition: color 0.2s, opacity 0.4s;
+}
+.intro-skip:hover { color: var(--ink); }
+.intro-skip.gone { opacity: 0; pointer-events: none; }
+@keyframes intro-skip-in { from { opacity: 0; } }
+
+@media (max-width: 760px) {
+body.intro-reveal .rail { animation-name: intro-sheet; }
+@keyframes intro-sheet { from { opacity: 0; transform: translateY(18px); } }
+.intro-skip { right: 18px; top: 18px; bottom: auto; }
+}

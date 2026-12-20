@@ -1,0 +1,889 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import landRaw from './data/land.json';
+import popularRaw from './data/popular.json';
+
+// ---------- Data sources (NOAA Space Weather Prediction Center) ----------
+const NOAA = 'https://services.swpc.noaa.gov';
+const URLS = {
+  ovation: NOAA + '/json/ovation_aurora_latest.json',
+  kp: NOAA + '/products/noaa-planetary-k-index.json',
+  kpNow: NOAA + '/json/planetary_k_index_1m.json',
+  kpForecast: NOAA + '/products/noaa-planetary-k-index-forecast.json',
+  outlook: NOAA + '/text/27-day-outlook.txt',
+  wind: NOAA + '/products/summary/solar-wind-speed.json',
+  mag: NOAA + '/products/summary/solar-wind-mag-field.json',
+};
+const REFRESH_MS = 5 * 60 * 1000;
+const RETRY_MS = 60 * 1000;
+
+// City lists: [name, region, lat, lon, time zone index, popular aurora spot]. The popular spots come with the page;
+// the full list of cities for the search follows a moment later.
+const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ø/g, 'o').toLowerCase();
+const toCities = raw => raw.c.map(a => ({ name: a[0], country: a[1], lat: a[2], lon: a[3], tz: raw.tz[a[4]], popular: !!a[5], key: fold(a[0] + ', ' + a[1]) }));
+const CITIES = toCities(popularRaw);
+const POPULAR = CITIES.slice();
+import('./data/cities.json').then(m => {
+  for (const c of toCities(m.default)) CITIES.push(c);
+  // A pin dropped before the list arrived was named from the popular spots only: name it again.
+  if (selected && selected.kind === 'pin') choose(placeFromPin(selected.lat, selected.lon));
+  if (!$('picker').hidden) renderPicker();
+}).catch(() => {});
+
+const $ = id => document.getElementById(id);
+
+// ---------- Extension points for the feature modules in src/features ----------
+// frame(seconds, dt)  every rendered frame, before drawing
+// ready()             once, after the first forecast has loaded
+// data()              after every data refresh
+// place(place)        when the selected place changes (also once at start)
+// time(date)          when the displayed time changes (scrubbing, or each minute while live)
+// minute()            once a minute
+// windowNote(w, place) -> string | null   extra text under a viewing window row
+const HOOKS = { frame: [], ready: [], data: [], place: [], time: [], minute: [], windowNote: [] };
+const fired = {};
+function fire(name, ...args) {
+  if (name === 'ready' || name === 'place' || name === 'data') fired[name] = args;
+  for (const f of HOOKS[name]) { try { f(...args); } catch (e) { console.warn('hook ' + name, e); } }
+}
+// Features that load after the globe is up missed the first forecast: hand them what already happened.
+export async function lateFeatures(load) {
+  const names = ['ready', 'place', 'data'], before = names.map(n => HOOKS[n].length);
+  await load();
+  names.forEach((n, i) => { if (fired[n]) for (const f of HOOKS[n].slice(before[i])) { try { f(...fired[n]); } catch (e) { console.warn('hook ' + n, e); } } });
+  if (fired.ready) renderPlaces();
+}
+// The moment the globe is showing. null means live.
+let viewOverride = null;
+const viewTime = () => viewOverride || new Date();
+const isLive = () => !viewOverride;
+// Things one feature offers to the others, e.g. SHARED.moon, SHARED.clouds.
+const SHARED = {};
+const DEG = Math.PI / 180;
+
+// ---------- Geometry helpers ----------
+// Matches three.js SphereGeometry UVs with an equirectangular map centred on 0° longitude.
+function toVec(lat, lon, r = 1) {
+  const p = lat * DEG, l = lon * DEG;
+  return new THREE.Vector3(r * Math.cos(p) * Math.cos(l), r * Math.sin(p), -r * Math.cos(p) * Math.sin(l));
+}
+function toLatLon(v) {
+  const n = v.clone().normalize();
+  return { lat: Math.asin(n.y) / DEG, lon: Math.atan2(-n.z, n.x) / DEG };
+}
+// Point on Earth where the sun is overhead (accurate to a fraction of a degree).
+function subsolar(date) {
+  const d = date.getTime() / 86400000 - 10957.5;
+  const g = (357.529 + 0.98560028 * d) * DEG;
+  const q = 280.459 + 0.98564736 * d;
+  const L = (q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * DEG;
+  const e = (23.439 - 0.00000036 * d) * DEG;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)) / DEG;
+  const dec = Math.asin(Math.sin(e) * Math.sin(L)) / DEG;
+  const gmst = (18.697374558 + 24.06570982441908 * d) * 15;
+  let lon = (ra - gmst) % 360;
+  if (lon > 180) lon -= 360;
+  if (lon < -180) lon += 360;
+  return { lat: dec, lon };
+}
+
+// ---------- Scene ----------
+const canvas = $('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setClearColor(0x04060b);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.enablePan = false;
+controls.minDistance = 1.55;
+controls.maxDistance = 7;
+controls.rotateSpeed = 0.5;
+controls.autoRotateSpeed = 0.35;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+controls.autoRotate = !reducedMotion;
+$('btnSpin').setAttribute('aria-pressed', String(controls.autoRotate));
+
+const sunDir = new THREE.Vector3(1, 0, 0);
+
+// Earth surface: drawn from coastline data so the page needs no image files.
+function decodeTopology(topo) {
+  const { scale, translate } = topo.transform;
+  const arcs = topo.arcs.map(arc => {
+    let x = 0, y = 0;
+    return arc.map(([dx, dy]) => { x += dx; y += dy; return [x * scale[0] + translate[0], y * scale[1] + translate[1]]; });
+  });
+  const ring = ids => {
+    const pts = [];
+    for (const id of ids) {
+      const a = id < 0 ? arcs[~id].slice().reverse() : arcs[id];
+      for (let i = pts.length ? 1 : 0; i < a.length; i++) pts.push(a[i]);
+    }
+    return pts;
+  };
+  const polys = [];
+  for (const g of topo.objects.land.geometries) {
+    const list = g.type === 'Polygon' ? [g.arcs] : g.arcs;
+    for (const poly of list) polys.push(poly.map(ring));
+  }
+  return polys;
+}
+function drawEarth() {
+  const W = 4096, H = 2048;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const ocean = g.createLinearGradient(0, 0, 0, H);
+  ocean.addColorStop(0, '#0d1b33'); ocean.addColorStop(0.5, '#0a1730'); ocean.addColorStop(1, '#0d1b33');
+  g.fillStyle = ocean; g.fillRect(0, 0, W, H);
+  // graticule every 30°
+  g.strokeStyle = 'rgba(140,170,230,0.09)'; g.lineWidth = 2;
+  for (let lon = -180; lon <= 180; lon += 30) { const x = (lon + 180) / 360 * W; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+  for (let lat = -60; lat <= 60; lat += 30) { const y = (90 - lat) / 180 * H; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+  const polys = decodeTopology(landRaw);
+  g.beginPath();
+  for (const poly of polys) for (const r of poly) {
+    // Unwrap longitudes so rings that cross the date line stay in one piece, then draw three copies.
+    const pts = []; let prev = null, shift = 0, latSum = 0;
+    for (const [lon, lat] of r) {
+      if (prev !== null) { if (lon - prev > 180) shift -= 360; else if (lon - prev < -180) shift += 360; }
+      prev = lon; latSum += lat; pts.push([lon + shift, lat]);
+    }
+    const aroundPole = Math.abs(shift) >= 360;   // Antarctica circles the pole
+    const poleY = latSum < 0 ? H + 4 : -4;
+    for (const off of [-360, 0, 360]) {
+      pts.forEach(([lon, lat], i) => { const x = (lon + off + 180) / 360 * W, y = (90 - lat) / 180 * H; i ? g.lineTo(x, y) : g.moveTo(x, y); });
+      if (aroundPole) {
+        g.lineTo((pts[pts.length - 1][0] + off + 180) / 360 * W, poleY);
+        g.lineTo((pts[0][0] + off + 180) / 360 * W, poleY);
+      }
+      g.closePath();
+    }
+  }
+  g.fillStyle = '#22344d'; g.fill('evenodd');
+  g.strokeStyle = '#5f83ab'; g.lineWidth = 2.5; g.lineJoin = 'round'; g.stroke();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return tex;
+}
+// Earth. It starts as the drawn coastline map and cross-fades to satellite imagery
+// (day side, city lights on the night side, sun glint on water) once the image files arrive.
+const earthUniforms = {
+  map: { value: drawEarth() }, dayMap: { value: null }, nightMap: { value: null }, waterMap: { value: null },
+  real: { value: 0 }, sunDir: { value: sunDir },
+};
+const earth = new THREE.Mesh(
+  new THREE.SphereGeometry(1, 160, 80),
+  new THREE.ShaderMaterial({
+    uniforms: earthUniforms,
+    vertexShader: `varying vec2 vUv; varying vec3 vN;
+      void main(){ vUv = uv; vN = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `uniform sampler2D map, dayMap, nightMap, waterMap; uniform float real; uniform vec3 sunDir; varying vec2 vUv; varying vec3 vN;
+      void main(){
+        vec3 n = normalize(vN);
+        vec3 v = normalize(cameraPosition - n);
+        float d = dot(n, sunDir);
+        float day = smoothstep(-0.14, 0.22, d);
+        // drawn fallback
+        vec3 base = texture2D(map, vUv).rgb;
+        vec3 drawn = base * mix(0.55, 1.9, day) + vec3(0.03, 0.07, 0.13) * day;
+        vec3 col = drawn;
+        if (real > 0.0) {
+          vec3 dayC = texture2D(dayMap, vUv).rgb;
+          vec3 nightC = texture2D(nightMap, vUv).rgb;
+          float water = texture2D(waterMap, vUv).r;
+          // ice and cloud-white are held back so the sunlit poles do not glare
+          float lum = dot(dayC, vec3(0.3, 0.59, 0.11));
+          vec3 lit = dayC * mix(1.0, 0.5, smoothstep(0.45, 0.9, lum)) * (0.2 + 0.78 * pow(max(d, 0.0), 0.7));
+          vec3 h = normalize(v + sunDir);
+          lit += vec3(1.0, 0.93, 0.8) * pow(max(dot(n, h), 0.0), 420.0) * water * 0.14;
+          vec3 dark = dayC * vec3(0.012, 0.02, 0.04) + pow(nightC, vec3(1.9)) * vec3(2.6, 2.1, 1.4);
+          col = mix(drawn, mix(dark, lit, day), real);
+        }
+        float dusk = exp(-pow((d - 0.03) / 0.055, 2.0));
+        col += vec3(0.2, 0.08, 0.02) * dusk * mix(0.6, 0.0, real);
+        // air glow toward the limb, stronger on the sunlit side
+        float fres = pow(1.0 - max(dot(n, v), 0.0), 3.2);
+        col += vec3(0.2, 0.45, 1.0) * fres * (0.12 + 0.7 * smoothstep(-0.45, 0.35, d));
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  })
+);
+scene.add(earth);
+{
+  const loader = new THREE.TextureLoader();
+  const load = (url, srgb) => new Promise((ok, fail) => loader.load(url, t => {
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    ok(t);
+  }, undefined, fail));
+  Promise.all([load('img/earth-day.webp', true), load('img/earth-night.webp', true), load('img/earth-water.webp', false)]).then(([day, night, water]) => {
+    earthUniforms.dayMap.value = day; earthUniforms.nightMap.value = night; earthUniforms.waterMap.value = water;
+    const start = performance.now();
+    const fade = () => { const k = Math.min(1, (performance.now() - start) / 1400); earthUniforms.real.value = reducedMotion ? 1 : k * k * (3 - 2 * k); if (k < 1) requestAnimationFrame(fade); };
+    fade();
+  }).catch(() => { /* no image files beside the page: keep the drawn globe */ });
+  load('img/sky.webp', true).then(sky => {
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(90, 48, 24), new THREE.MeshBasicMaterial({ map: sky, side: THREE.BackSide, color: 0x8a93a8, depthWrite: false }));
+    dome.rotation.set(0.5, 1.2, 0.3);
+    scene.add(dome);
+  }).catch(() => {});
+}
+
+// Aurora: the OVATION grid (360 x 181, one cell per degree) drives a stack of thin shells.
+// Stacking gives the light real height, so it reads as curtains when seen from the side.
+const GRID_W = 360, GRID_H = 181;
+const grid = new Float32Array(GRID_W * GRID_H);
+const gridPixels = new Uint8Array(GRID_W * GRID_H * 4);
+const auroraTex = new THREE.DataTexture(gridPixels, GRID_W, GRID_H, THREE.RGBAFormat);
+auroraTex.magFilter = auroraTex.minFilter = THREE.LinearFilter;
+auroraTex.wrapS = THREE.RepeatWrapping;
+auroraTex.needsUpdate = true;
+const auroraUniforms = { data: { value: auroraTex }, time: { value: 0 } };
+const AURORA_LAYERS = 14;
+const auroraGeometry = new THREE.SphereGeometry(1, 200, 100);
+for (let i = 0; i < AURORA_LAYERS; i++) {
+  const h = i / (AURORA_LAYERS - 1);
+  const shell = new THREE.Mesh(auroraGeometry, new THREE.ShaderMaterial({
+    uniforms: { ...auroraUniforms, h: { value: h } },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `uniform sampler2D data; uniform float time, h; varying vec2 vUv;
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }
+      void main(){
+        float lon = (vUv.x - 0.5) * 360.0, lat = vUv.y * 180.0 - 90.0;
+        vec2 uv = vec2((lon + 0.5) / 360.0, (vUv.y * 180.0 + 0.5) / 181.0);
+        float p = texture2D(data, uv).r * 2.55;           // 0..1 probability
+        float base = smoothstep(0.012, 0.26, p);
+        if (base <= 0.0) discard;
+        // rays: fine structure that drifts along the oval
+        float rays = 0.62 * noise(vec2(lon * 1.5 + time * 0.22, lat * 0.3 - time * 0.04)) + 0.38 * noise(vec2(lon * 5.5 - time * 0.45, lat * 0.8));
+        float reach = 0.22 + 0.78 * rays * (0.45 + 0.55 * base);      // how high this ray climbs
+        float body = base * (1.0 - smoothstep(reach * 0.55, reach, h));
+        float a = body * mix(1.0, 0.3, h) * (0.45 + 0.9 * rays) * 0.36;
+        vec3 low = mix(vec3(0.1, 1.0, 0.42), vec3(0.75, 1.0, 0.25), smoothstep(0.3, 0.6, p));
+        low = mix(low, vec3(1.0, 0.3, 0.7), smoothstep(0.6, 1.0, p));
+        vec3 col = mix(low, vec3(0.42, 0.2, 1.0), smoothstep(0.3, 1.0, h));
+        gl_FragColor = vec4(pow(col, vec3(1.7)) * a, a);
+      }`,
+  }));
+  shell.scale.setScalar(1.008 + h * 0.07);
+  scene.add(shell);
+}
+
+// Atmosphere halo beyond the limb, brighter where the sun lights the air
+scene.add(new THREE.Mesh(
+  new THREE.SphereGeometry(1.2, 96, 48),
+  new THREE.ShaderMaterial({
+    uniforms: { sunDir: { value: sunDir } },
+    side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `varying vec3 vN; varying vec3 vW; void main(){ vN = normalize(normalMatrix * normal); vW = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `uniform vec3 sunDir; varying vec3 vN; varying vec3 vW; void main(){
+      float t = clamp(abs(vN.z) / 0.553, 0.0, 1.0);   // 0 at the outer edge, 1 at the limb of the globe
+      float lit = 0.18 + 0.82 * smoothstep(-0.55, 0.45, dot(normalize(vW), sunDir));
+      float glow = pow(t, 3.6) * 0.5 * lit;
+      gl_FragColor = vec4(vec3(0.12, 0.33, 1.0) * glow, glow); }`,
+  })
+));
+
+// Stars: individual points of varied size, brightness and tint over the sky photograph
+{
+  const n = 5200, pos = new Float32Array(n * 3), aSize = new Float32Array(n), aTint = new Float32Array(n * 3);
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < n; i++) {
+    const u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, q = Math.sqrt(1 - u * u), r = 80;
+    pos.set([r * q * Math.cos(t), r * u, r * q * Math.sin(t)], i * 3);
+    const m = Math.pow(rnd(), 5);                       // a few bright stars, many faint ones
+    aSize[i] = 0.7 + m * 2.6;
+    const warm = rnd(), b = 0.25 + 0.75 * Math.pow(rnd(), 2) + m * 0.5;
+    aTint.set([b * (0.85 + 0.15 * warm), b * 0.92, b * (1.0 - 0.2 * warm)], i * 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aSize', new THREE.BufferAttribute(aSize, 1));
+  geo.setAttribute('aTint', new THREE.BufferAttribute(aTint, 3));
+  scene.add(new THREE.Points(geo, new THREE.ShaderMaterial({
+    uniforms: { px: { value: Math.min(window.devicePixelRatio || 1, 2) } },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `attribute float aSize; attribute vec3 aTint; uniform float px; varying vec3 vTint;
+      void main(){ vTint = aTint; gl_PointSize = aSize * px; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `varying vec3 vTint; void main(){ float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.05, d); gl_FragColor = vec4(vTint * a, a); }`,
+  })));
+}
+
+// Pin marker: a dot, a ring, a slow pulse and a thin beam rising from the surface
+const pinMarker = new THREE.Group();
+pinMarker.add(new THREE.Mesh(new THREE.SphereGeometry(0.009, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff })));
+pinMarker.add(new THREE.Mesh(new THREE.RingGeometry(0.022, 0.026, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })));
+const pinPulse = new THREE.Mesh(new THREE.RingGeometry(0.024, 0.027, 48), new THREE.MeshBasicMaterial({ color: 0x6ff2b4, side: THREE.DoubleSide, transparent: true, opacity: 0, depthWrite: false }));
+pinMarker.add(pinPulse);
+const pinBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.0006, 0.0022, 0.2, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0x6ff2b4, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+pinBeam.rotation.x = Math.PI / 2; pinBeam.position.z = 0.1;
+pinMarker.add(pinBeam);
+pinMarker.visible = false;
+scene.add(pinMarker);
+
+// ---------- Camera moves ----------
+let flyTarget = null;
+function flyTo(lat, lon) { flyTarget = toVec(lat, lon).normalize(); }
+controls.addEventListener('start', () => { flyTarget = null; });
+
+// Soft glow on the brightest light (aurora, city lights, sun glint)
+let composer = null;
+try {
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.55, 0.7, 0.82));
+  composer.addPass(new OutputPass());
+} catch (e) { composer = null; }
+const phone = () => window.innerWidth <= 760;
+const DOCK_H = 214;   // room kept under the globe on phones for the readout, the time bar and the buttons
+let heroH = 0, lastW = 0, lastH = 0;
+// How far back the camera sits by default: close on wide screens, and on phones far enough for the whole globe to fit its hero area.
+function homeDistance() {
+  if (!phone()) return 3.3;
+  const d = Math.min(window.innerWidth * 0.94, heroH - DOCK_H - 84);
+  return Math.sqrt(1 + Math.pow(lastH / (d * Math.tan(camera.fov * Math.PI / 360)), 2));
+}
+function resize() {
+  const w = window.innerWidth; let h = window.innerHeight;
+  // Phone browsers resize when the address bar slides away: keep the scene steady unless the screen really changed.
+  if (phone() && w === lastW && Math.abs(h - lastH) < 170) return;
+  lastW = w; lastH = h;
+  heroH = phone() ? Math.round(Math.max(Math.min(h - 104, w * 1.9), 420)) : 0;
+  document.documentElement.style.setProperty('--hero', heroH + 'px');
+  document.documentElement.style.setProperty('--scene-h', phone() ? h + 'px' : '100%');
+  renderer.setSize(w, h, false);
+  if (composer) { composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5)); composer.setSize(w, h); }
+  camera.aspect = w / h;
+  // Keep the globe clear of the side panel on wide screens, and centred in the hero area on phones.
+  if (!phone()) camera.setViewOffset(w, h, -Math.min(210, w * 0.15), 0, w, h); else camera.setViewOffset(w, h, 0, h / 2 - (68 + heroH - DOCK_H) / 2, w, h);
+  camera.updateProjectionMatrix();
+  controls.maxDistance = Math.max(7, homeDistance() * 1.25);
+}
+window.addEventListener('resize', resize);
+resize();
+document.getElementById('glBtn').addEventListener('click', () => {
+  const b = document.getElementById('placeBtn');
+  b.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+  if (b.getAttribute('aria-expanded') !== 'true') b.click();
+});
+// The one-line readout under the globe on phones mirrors the figures in the page below.
+for (const [from, to] of [['placeName', 'glPlace'], ['nowPct', 'glPct'], ['kpValue', 'glKp']]) {
+  const a = document.getElementById(from), b = document.getElementById(to), copy = () => { b.textContent = a.textContent; };
+  new MutationObserver(copy).observe(a, { childList: true, characterData: true, subtree: true }); copy();
+}
+
+// ---------- Readouts ----------
+function sampleGrid(lat, lon) {
+  const j = Math.max(0, Math.min(GRID_H - 1, Math.round(lat + 90)));
+  const i = ((Math.round(lon) % 360) + 360) % 360;
+  return grid[j * GRID_W + i];
+}
+function skyAt(lat, lon) {
+  const elev = Math.asin(Math.max(-1, Math.min(1, toVec(lat, lon).dot(sunDir)))) / DEG;
+  if (elev < -12) return { key: 'dark', label: 'dark sky' };
+  if (elev < -0.8) return { key: 'twilight', label: 'twilight' };
+  return { key: 'day', label: 'daylight' };
+}
+function verdict(pct, sky) {
+  if (sky.key === 'day') return pct >= 10 ? 'Aurora is active overhead, but the sun is up, so it cannot be seen yet.' : 'The sun is up here. Nothing to see for now.';
+  const dim = sky.key === 'twilight' ? ' Twilight will wash out the fainter light.' : '';
+  if (pct >= 50) return 'Strong chance of aurora overhead. Go outside and look up.' + dim;
+  if (pct >= 20) return 'Fair chance of aurora overhead. Worth a look away from city lights.' + dim;
+  if (pct >= 5) return 'A small chance overhead. Look low toward the pole for a glow.' + dim;
+  return 'Quiet overhead. If the oval is nearby you may still see a glow on the horizon.' + dim;
+}
+const fmtCoords = (lat, lon) => Math.abs(lat).toFixed(2) + '° ' + (lat >= 0 ? 'N' : 'S') + '   ' + Math.abs(lon).toFixed(2) + '° ' + (lon >= 0 ? 'E' : 'W');
+
+let haveGrid = false;
+function setPin(lat, lon) {
+  const v = toVec(lat, lon, 1.035);
+  pinMarker.position.copy(v);
+  pinMarker.lookAt(v.clone().multiplyScalar(2));
+  pinMarker.visible = true;
+}
+function renderPin() { renderPlaces(); }
+// ---------- Sighting prediction ----------
+// Inputs: NOAA's 3-hourly Kp forecast (about 3 days), its 27-day outlook (largest Kp per day),
+// the place's geomagnetic latitude, and whether the sun is far enough below its horizon.
+let kpForecast = [], outlook = [];
+const MAG_POLE = { lat: 80.8, lon: -72.7 };           // geomagnetic north pole, 2025 epoch
+function geomagLat(lat, lon) {
+  const a = lat * DEG, b = MAG_POLE.lat * DEG;
+  return Math.asin(Math.sin(a) * Math.sin(b) + Math.cos(a) * Math.cos(b) * Math.cos((lon - MAG_POLE.lon) * DEG)) / DEG;
+}
+// Kp at which the oval's edge reaches overhead (NOAA's rule of thumb: 66.5° at Kp 0, about 2° further per step).
+const kpOverhead = mlat => Math.max(0, (66.5 - Math.abs(mlat)) / 2.05);
+function sunElevation(lat, lon, date) {
+  const s = subsolar(date);
+  return Math.asin(Math.max(-1, Math.min(1, toVec(lat, lon).dot(toVec(s.lat, s.lon))))) / DEG;
+}
+const STEP = 15 * 60000, DARK_BELOW = -10;
+function predict(lat, lon, now) {
+  const mlat = Math.abs(geomagLat(lat, lon)), ko = kpOverhead(mlat);
+  // Inside the polar cap the oval sits toward the equator, so a bigger storm does not improve the view.
+  const cap = mlat > 72 ? 2 : 4;
+  const level = kp => { const m = kp - ko; return Math.min(cap, m >= 2 ? 4 : m >= 1 ? 3 : m >= 0 ? 2 : m >= -1.5 ? 1 : 0); };
+  now = Math.floor(now / STEP) * STEP;
+  // Nights are counted from one local solar noon to the next, so a polar night still splits into days.
+  const noon = ((((12 - lon / 15) % 24) + 24) % 24) * 3600000;
+  const night = t => Math.floor((t - noon) / 86400000);
+  const dark = t => sunElevation(lat, lon, new Date(t)) < DARK_BELOW;
+  const out = { ko, list: [], best: null, anyDark: false, peakKp: 0, horizonDays: 0 };
+  const rows = kpForecast.filter(r => r.t && r.kp != null).sort((a, b) => a.t - b.t);
+  const windows = [];
+  let end = now;
+  if (rows.length) {
+    end = rows[rows.length - 1].t.getTime() + 3 * 3600000;
+    let cur = null, i = 0;
+    for (let t = now; t < end; t += STEP) {
+      while (i + 1 < rows.length && rows[i + 1].t <= t) i++;
+      if (rows[i].t > t) continue;
+      const isDark = dark(t), lv = isDark ? level(rows[i].kp) : 0;
+      if (isDark) { out.anyDark = true; out.peakKp = Math.max(out.peakKp, rows[i].kp); }
+      if (cur && night(t) !== night(cur.start)) { windows.push(cur); cur = null; }
+      if (lv > 0) {
+        if (!cur) cur = { start: t, end: t + STEP, lv, kp: rows[i].kp, src: 'forecast' };
+        else { cur.end = t + STEP; if (lv > cur.lv) cur.lv = lv; cur.kp = Math.max(cur.kp, rows[i].kp); }
+      } else if (cur) { windows.push(cur); cur = null; }
+    }
+    if (cur) windows.push(cur);
+  }
+  // Beyond the 3-day forecast: one night per outlook day, centred on local solar midnight.
+  const later = [];
+  for (const d of outlook) {
+    const centre = Math.round((d.t.getTime() + ((((-lon / 15) % 24) + 24) % 24) * 3600000) / STEP) * STEP;
+    if (centre - 12 * 3600000 < end) continue;
+    let best = null, cur = null;
+    for (let t = centre - 12 * 3600000; t < centre + 12 * 3600000; t += STEP) {
+      if (dark(t)) { if (!cur) cur = { start: t, end: t + STEP }; else cur.end = t + STEP; }
+      else if (cur) { if (!best || cur.end - cur.start > best.end - best.start) best = cur; cur = null; }
+    }
+    if (cur && (!best || cur.end - cur.start > best.end - best.start)) best = cur;
+    if (!best) continue;
+    out.anyDark = true; out.peakKp = Math.max(out.peakKp, d.kp);
+    const lv = level(d.kp);
+    if (lv > 0) later.push({ ...best, lv, kp: d.kp, src: 'outlook' });
+  }
+  out.horizonDays = Math.max(3, Math.round(((outlook.length ? outlook[outlook.length - 1].t.getTime() + 86400000 : end) - now) / 86400000));
+  out.list = windows.filter(w => w.end - w.start >= 2 * STEP).slice(0, 3);
+  for (const w of later) { if (out.list.length >= 3) break; out.list.push(w); }
+  const top = Math.max(0, ...out.list.map(w => w.lv));
+  for (const w of later) if (!out.list.includes(w) && w.lv > top && (!out.best || w.lv > out.best.lv || (w.lv === out.best.lv && w.kp > out.best.kp))) out.best = w;
+  return out;
+}
+const RATING = ['', 'Possible, low toward the pole', 'Possible overhead', 'Good chance', 'Strong chance'];
+
+// ---------- Place spotlight and picker ----------
+let selected = null;   // { name, country, lat, lon, tz, kind: 'place' | 'pin' }
+try {
+  const saved = JSON.parse(localStorage.getItem('aurora-place') || 'null');
+  const c = saved && CITIES.find(c => c.name === saved.name && c.country === saved.country);
+  if (c) selected = { ...c, kind: 'place' };
+  else if (saved && isFinite(saved.lat) && isFinite(saved.lon) && saved.tz) selected = { name: saved.name, country: saved.country, lat: saved.lat, lon: saved.lon, tz: saved.tz, kind: 'place' };
+} catch (e) {}
+function nearestCity(lat, lon) {
+  const v = toVec(lat, lon); let best = null, bestDot = -2;
+  for (const c of CITIES) {
+    if (Math.abs(c.lat - lat) > 25) continue;
+    const d = v.dot(c.vec || (c.vec = toVec(c.lat, c.lon)));
+    if (d > bestDot) { bestDot = d; best = c; }
+  }
+  return best ? { city: best, km: Math.acos(Math.min(1, bestDot)) * 6371 } : null;
+}
+function placeFromPin(lat, lon) {
+  const n = nearestCity(lat, lon);
+  if (!n) return { name: 'Open water', country: 'No city within reach', lat, lon, tz: null, kind: 'pin' };
+  const km = Math.round(n.km / 10) * 10;
+  if (n.km <= 40) return { name: n.city.name, country: n.city.country, lat, lon, tz: n.city.tz, kind: 'pin' };
+  if (n.km <= 500) return { name: 'Near ' + n.city.name, country: n.city.country + ' · ' + km + ' km away', lat, lon, tz: n.city.tz, kind: 'pin' };
+  return { name: 'Remote spot', country: km.toLocaleString() + ' km from ' + n.city.name + ', ' + n.city.country, lat, lon, tz: null, kind: 'pin' };
+}
+function choose(place, fly) {
+  selected = place;
+  try { if (place.kind === 'place') localStorage.setItem('aurora-place', JSON.stringify({ name: place.name, country: place.country, lat: place.lat, lon: place.lon, tz: place.tz })); } catch (e) {}
+  closePicker();
+  setPin(place.lat, place.lon);
+  if (fly) flyTo(place.lat, place.lon);
+  renderSpot();
+  renderPlaces();
+  fire('place', selected);
+}
+function renderSpot() {
+  if (!selected) return;
+  $('spotKind').textContent = selected.kind === 'pin' ? 'Dropped pin' : 'Selected place';
+  $('placeName').textContent = selected.name;
+  $('placeName').classList.toggle('long', selected.name.length > 13);
+  $('placeCountry').textContent = selected.country;
+  $('placeCoords').textContent = fmtCoords(selected.lat, selected.lon);
+  $('tagName').textContent = selected.name;
+  $('tagCoords').textContent = fmtCoords(selected.lat, selected.lon);
+}
+
+// The picker: popular aurora spots ranked by tonight's odds, or a search across every city.
+let pickerRows = [], pickerActive = 0;
+const oddsAt = c => haveGrid ? { pct: sampleGrid(c.lat, c.lon), day: skyAt(c.lat, c.lon).key === 'day' } : null;
+function searchCities(q) {
+  const starts = [], inside = [];
+  for (const c of CITIES) {
+    const i = c.key.indexOf(q);
+    if (i === 0) starts.push(c); else if (i > 0) inside.push(c);
+    if (starts.length >= 8) break;
+  }
+  return starts.concat(inside).slice(0, 8);
+}
+function renderPicker() {
+  const q = fold($('placeSearch').value.trim());
+  if (q) { pickerRows = searchCities(q); $('pickerLabel').textContent = pickerRows.length ? 'Cities' : 'No city found'; }
+  else {
+    pickerRows = POPULAR.map(c => ({ c, o: oddsAt(c) })).sort((a, b) => a.o ? (b.o.pct - (b.o.day ? 1000 : 0)) - (a.o.pct - (a.o.day ? 1000 : 0)) : 0).map(r => r.c);
+    $('pickerLabel').textContent = haveGrid ? 'Popular aurora spots, best odds first' : 'Popular aurora spots';
+  }
+  pickerActive = Math.min(pickerActive, Math.max(0, pickerRows.length - 1));
+  const list = $('placeList');
+  if (!pickerRows.length) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = 'Try another spelling, or click the globe to drop a pin.'; list.replaceChildren(li); return; }
+  list.replaceChildren(...pickerRows.map((c, i) => {
+    const li = document.createElement('li'); li.setAttribute('role', 'option');
+    li.setAttribute('aria-selected', String(!!selected && selected.kind === 'place' && selected.name === c.name && selected.country === c.country));
+    if (i === pickerActive) li.className = 'active';
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = c.name;
+    const k = document.createElement('span'); k.className = 'c'; k.textContent = c.country;
+    li.append(n, k);
+    const o = oddsAt(c);
+    if (o) { const p = document.createElement('span'); p.className = 'p' + (o.pct >= 20 && !o.day ? ' good' : ''); p.textContent = Math.round(o.pct) + '%'; li.append(p); }
+    li.addEventListener('click', () => choose({ ...c, kind: 'place' }, true));
+    li.addEventListener('pointermove', () => { if (pickerActive !== i) { pickerActive = i; list.querySelectorAll('li').forEach((el, j) => el.classList.toggle('active', j === i)); } });
+    return li;
+  }));
+}
+function openPicker() {
+  $('picker').hidden = false; $('placeBtn').setAttribute('aria-expanded', 'true');
+  $('placeSearch').value = ''; pickerActive = 0; renderPicker();
+  $('placeSearch').focus({ preventScroll: true });
+}
+function closePicker() { $('picker').hidden = true; $('placeBtn').setAttribute('aria-expanded', 'false'); }
+$('placeBtn').addEventListener('click', () => $('picker').hidden ? openPicker() : closePicker());
+$('placeSearch').addEventListener('input', () => { pickerActive = 0; renderPicker(); });
+$('placeSearch').addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    pickerActive = (pickerActive + (e.key === 'ArrowDown' ? 1 : -1) + pickerRows.length) % Math.max(1, pickerRows.length);
+    renderPicker();
+    const el = $('placeList').children[pickerActive]; if (el) el.scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'Enter' && pickerRows[pickerActive]) { e.preventDefault(); choose({ ...pickerRows[pickerActive], kind: 'place' }, true); $('placeBtn').focus(); }
+  else if (e.key === 'Escape') { closePicker(); $('placeBtn').focus(); }
+});
+document.addEventListener('pointerdown', e => { if (!$('picker').hidden && !e.target.closest('.place-wrap')) closePicker(); });
+
+function zoned(tz) {
+  const make = opts => { try { return new Intl.DateTimeFormat([], { ...opts, timeZone: tz || undefined }); } catch (e) { return new Intl.DateTimeFormat([], opts); } };
+  return { day: make({ weekday: 'short', day: 'numeric', month: 'short' }), time: make({ hour: 'numeric', minute: '2-digit' }) };
+}
+function renderPlaces() {
+  if (!haveGrid) return;
+  if (!selected) {
+    // First visit: start on the popular spot with the best odds under a dark sky right now.
+    const ranked = POPULAR.map(c => ({ c, o: oddsAt(c) })).sort((a, b) => (b.o.pct - (b.o.day ? 1000 : 0)) - (a.o.pct - (a.o.day ? 1000 : 0)));
+    selected = { ...ranked[0].c, kind: 'place' };
+    setPin(selected.lat, selected.lon);
+  }
+  renderSpot();
+  if (!$('picker').hidden) renderPicker();
+  const pct = sampleGrid(selected.lat, selected.lon), sky = skyAt(selected.lat, selected.lon);
+  $('nowPct').textContent = Math.round(pct) + '%';
+  $('nowPct').className = pct >= 20 && sky.key !== 'day' ? 'good' : '';
+  $('nowHead').textContent = 'Chance overhead now, ' + sky.label;
+  $('nowText').textContent = verdict(pct, sky);
+  const now = Date.now(), f = zoned(selected.tz), r = predict(selected.lat, selected.lon, now);
+  $('tzNote').textContent = selected.tz ? 'local time there' : 'your time';
+  const ol = $('windows'), ahead = $('aheadNote');
+  const message = text => { const li = document.createElement('li'); li.className = 'note'; li.textContent = text; ol.replaceChildren(li); };
+  ahead.hidden = true;
+  if (!kpForecast.length && !outlook.length) return message('NOAA\'s Kp forecast is not available right now, so no prediction can be made.');
+  if (!r.anyDark) return message('The sky here does not get dark enough over the forecast period (midnight sun), so the aurora cannot be seen.');
+  if (!r.list.length) {
+    const need = Math.max(0, Math.ceil(r.ko - 1.5));
+    return message(need > 9
+      ? 'The aurora almost never reaches this far from the magnetic pole. Even the strongest storm on the Kp scale would leave it below the horizon here.'
+      : 'No sighting is expected in the next ' + r.horizonDays + ' days. This place needs Kp ' + need + ' or higher, and the forecast peaks at Kp ' + Math.round(r.peakKp) + '.');
+  }
+  ol.replaceChildren(...r.list.map(w => {
+    const li = document.createElement('li'); li.className = 'win';
+    const day = document.createElement('span'); day.className = 'day'; day.textContent = f.day.format(w.start);
+    const time = document.createElement('span'); time.className = 'time';
+    time.textContent = w.end - w.start >= 23.5 * 3600000 ? 'Dark all day' : (w.start <= now ? 'Now' : f.time.format(w.start)) + ' to ' + f.time.format(w.end);
+    const rate = document.createElement('span'); rate.className = 'rate';
+    const pips = document.createElement('span'); pips.className = 'pips';
+    for (let i = 1; i <= 4; i++) { const pip = document.createElement('i'); if (i <= w.lv) pip.className = 'on'; pips.append(pip); }
+    const label = document.createElement('span');
+    label.textContent = RATING[w.lv] + ' · Kp ' + Math.round(w.kp) + (w.src === 'outlook' ? ' in the long-range outlook' : ' forecast');
+    rate.append(pips, label);
+    li.append(day, time, rate);
+    const notes = HOOKS.windowNote.map(f => { try { return f(w, selected); } catch (e) { return null; } }).filter(Boolean);
+    if (notes.length) { const extra = document.createElement('span'); extra.className = 'extra'; extra.textContent = notes.join(' · '); li.append(extra); }
+    return li;
+  }));
+  if (r.best) { ahead.hidden = false; ahead.textContent = 'Strongest night ahead: ' + f.day.format(r.best.start) + ', when Kp ' + Math.round(r.best.kp) + ' is expected (' + RATING[r.best.lv].toLowerCase() + ').'; }
+}
+if (selected) { setPin(selected.lat, selected.lon); renderSpot(); }
+function applyForecast(json, text) {
+  kpForecast = rowsOf(json).map(r => ({ t: parseTime(pick(r, 'time_tag')), kp: num(pick(r, 'kp')) })).filter(r => r.t && r.kp != null);
+  outlook = [];
+  for (const m of String(text || '').matchAll(/^(\d{4}) (\w{3}) (\d{1,2})\s+\d+\s+\d+\s+(\d+)\s*$/gm)) {
+    const t = new Date(m[3] + ' ' + m[2] + ' ' + m[1] + ' 00:00:00 UTC');
+    if (!isNaN(t)) outlook.push({ t, kp: +m[4] });
+  }
+}
+
+// ---------- NOAA parsing (accepts both header-row arrays and arrays of objects) ----------
+function rowsOf(json) {
+  if (json && !Array.isArray(json) && typeof json === 'object') json = [json];
+  if (!Array.isArray(json) || !json.length) return [];
+  if (Array.isArray(json[0])) {
+    const head = json[0].map(String);
+    return json.slice(1).map(r => Object.fromEntries(head.map((h, i) => [h, r[i]])));
+  }
+  return json;
+}
+function pick(row, ...names) {
+  const keys = Object.keys(row);
+  for (const n of names) { const k = keys.find(k => k.toLowerCase() === n); if (k != null && row[k] != null && row[k] !== '') return row[k]; }
+  return null;
+}
+function parseTime(s) {
+  if (!s) return null;
+  let t = String(s).trim().replace(' ', 'T');
+  if (!/[zZ]|[+-]\d\d:?\d\d$/.test(t)) t += 'Z';
+  const d = new Date(t);
+  return isNaN(d) ? null : d;
+}
+const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
+const clock = d => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+// What the globe draws. Pass a 360 x 181 Float32Array (percent, row 0 = 90°S, column 0 = 0°E)
+// to show something other than the live forecast, or null to return to live.
+let shownGrid = null;
+function showGrid(arr) {
+  shownGrid = arr || null;
+  const src = shownGrid || grid;
+  for (let k = 0; k < src.length; k++) { gridPixels[k * 4] = Math.max(0, Math.min(100, src[k])); gridPixels[k * 4 + 3] = 255; }
+  auroraTex.needsUpdate = true;
+}
+function applyOvation(json) {
+  const coords = json && json.coordinates;
+  if (!Array.isArray(coords)) throw new Error('Unexpected aurora forecast format');
+  grid.fill(0);
+  for (const c of coords) {
+    const i = ((Math.round(c[0]) % 360) + 360) % 360, j = Math.round(c[1] + 90);
+    if (j >= 0 && j < GRID_H) grid[j * GRID_W + i] = c[2] || 0;
+  }
+  showGrid(shownGrid);
+  haveGrid = true;
+  return parseTime(json['Forecast Time']) || parseTime(json['Observation Time']);
+}
+const KP_LABELS = ['Quiet', 'Quiet', 'Quiet', 'Unsettled', 'Active', 'G1 minor storm', 'G2 moderate storm', 'G3 strong storm', 'G4 severe storm', 'G5 extreme storm'];
+function applyKp(json, nowJson) {
+  const rows = rowsOf(json).map(r => ({ t: parseTime(pick(r, 'time_tag', 'time')), kp: num(pick(r, 'kp', 'kp_index')) }))
+    .filter(r => r.kp != null);
+  // The one-minute feed gives the current estimate; the three-hourly feed gives the history.
+  const live = rowsOf(nowJson).map(r => ({ t: parseTime(pick(r, 'time_tag')), kp: num(pick(r, 'estimated_kp', 'kp_index')) })).filter(r => r.kp != null);
+  if (!rows.length && !live.length) throw new Error('No Kp values');
+  const last = live.length ? live[live.length - 1] : rows[rows.length - 1];
+  $('kpValue').textContent = last.kp.toFixed(1);
+  $('kpValue').style.color = last.kp >= 4 ? 'var(--aurora)' : '';
+  $('kpFill').style.width = Math.max(0, Math.min(100, last.kp / 9 * 100)) + '%';
+  $('kpLabel').textContent = KP_LABELS[Math.max(0, Math.min(9, Math.floor(last.kp)))];
+  $('kpSub').textContent = last.kp >= 5 ? 'Aurora may reach well south of its usual zone' : last.kp >= 4 ? 'Good night for high latitudes' : 'Aurora stays near the Arctic';
+  const recent = rows.slice(-16);
+  $('kpBars').replaceChildren(...recent.map(r => {
+    const s = document.createElement('span');
+    s.style.height = Math.max(4, r.kp / 9 * 100) + '%';
+    if (r.kp >= 4) { s.style.background = 'var(--aurora)'; s.style.opacity = 1; }
+    s.title = 'Kp ' + r.kp + (r.t ? ' at ' + r.t.toLocaleString() : '');
+    return s;
+  }));
+  if (!recent.length) return;
+  const hours = recent[0].t ? Math.round((Date.now() - recent[0].t) / 3600000) : null;
+  $('kpFrom').textContent = hours ? 'Past ' + hours + ' hours' : '';
+  $('kpTo').textContent = 'Now';
+}
+function lastRow(json, ...names) {
+  const rows = rowsOf(json);
+  for (let i = rows.length - 1; i >= 0; i--) { const v = num(pick(rows[i], ...names)); if (v != null) return v; }
+  return null;
+}
+function applyWind(wind, mag) {
+  const speed = wind && lastRow(wind, 'proton_speed', 'speed', 'windspeed');
+  const bz = mag && lastRow(mag, 'bz_gsm', 'bz'), bt = mag && lastRow(mag, 'bt');
+  $('swSpeed').textContent = speed != null ? Math.round(speed) : '–';
+  $('swBt').textContent = bt != null ? bt.toFixed(0) : '–';
+  $('swBz').textContent = bz != null ? (bz > 0 ? '+' : '') + bz.toFixed(0) : '–';
+  $('swBz').className = bz != null && bz <= -3 ? 'good' : '';
+  $('swSpeed').className = speed != null && speed >= 500 ? 'good' : '';
+  if (bz != null) $('swNote').textContent = bz <= -3 ? 'Bz is pointing south, which feeds the aurora.' : bz < 0 ? 'Bz is slightly south. Conditions are mildly favourable.' : 'Bz is not pointing south, which holds the aurora back.';
+}
+
+// ---------- Refresh loop ----------
+let readyFired = false;
+let forecastTime = null, loadedAt = null, lastError = null, timer = null, loading = false;
+let snapshotAt = null;
+async function getJson(url) {
+  const res = await fetch(url + '?t=' + Date.now(), { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error('NOAA answered ' + res.status);
+  return res.json();
+}
+async function getText(url) {
+  const res = await fetch(url + '?t=' + Date.now(), { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error('NOAA answered ' + res.status);
+  return res.text();
+}
+async function refresh() {
+  if (loading) return;
+  loading = true;
+  clearTimeout(timer);
+  let [ov, kp, kpNow, wind, mag, fc, ol] = await Promise.allSettled([getJson(URLS.ovation), getJson(URLS.kp), getJson(URLS.kpNow), getJson(URLS.wind), getJson(URLS.mag), getJson(URLS.kpForecast), getText(URLS.outlook)]);
+  snapshotAt = null;
+  if (ov.status !== 'fulfilled') {
+    // Hosted copies of this page cannot call NOAA, so they carry a saved snapshot beside the page.
+    try {
+      const s = await getJson('data/snapshot.json');
+      const ok = value => ({ status: 'fulfilled', value });
+      [ov, kp, kpNow, wind, mag, fc, ol] = [ok(s.ovation), ok(s.kp), ok(s.kpNow), ok(s.wind), ok(s.mag), ok(s.kpForecast), ok(s.outlook)];
+      snapshotAt = parseTime(s.fetched);
+    } catch (e) { /* no snapshot: report the NOAA failure below */ }
+  }
+  try { applyForecast(fc.status === 'fulfilled' ? fc.value : [], ol.status === 'fulfilled' ? ol.value : ''); }
+  catch (e) { console.warn('Kp forecast failed', e); }
+  try {
+    if (ov.status !== 'fulfilled') throw ov.reason;
+    forecastTime = applyOvation(ov.value);
+    loadedAt = new Date();
+    lastError = null;
+    renderPlaces(); renderPin();
+  } catch (e) {
+    lastError = e;
+    console.warn('Aurora forecast failed', e);
+  }
+  try { applyKp(kp.status === 'fulfilled' ? kp.value : [], kpNow.status === 'fulfilled' ? kpNow.value : []); }
+  catch (e) { console.warn('Kp failed', e); if ($('kpValue').textContent === '–') $('kpLabel').textContent = 'Kp unavailable right now'; }
+  try { applyWind(wind.status === 'fulfilled' ? wind.value : null, mag.status === 'fulfilled' ? mag.value : null); }
+  catch (e) { console.warn('Solar wind failed', e); }
+  loading = false;
+  renderStatus();
+  if (haveGrid && !readyFired) { readyFired = true; fire('ready'); fire('place', selected); }
+  fire('data');
+  timer = setTimeout(refresh, lastError ? RETRY_MS : REFRESH_MS);
+  $('dataNote').textContent = snapshotAt ? 'a saved snapshot. This hosted page cannot call NOAA itself.' : '30 to 90 minute forecast, reloaded every 5 minutes.';
+}
+function renderStatus() {
+  const dot = $('statusDot'), text = $('statusText');
+  if (lastError) {
+    dot.className = 'dot error';
+    text.textContent = (loadedAt ? 'Showing the forecast loaded at ' + clock(loadedAt) + '. ' : '') + 'Cannot reach NOAA right now. Check your connection. Trying again every minute.';
+    return;
+  }
+  if (!loadedAt) return;
+  if (snapshotAt) {
+    const h = (Date.now() - snapshotAt) / 3600000;
+    const age = h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' days';
+    dot.className = 'dot error';
+    text.textContent = 'Snapshot from ' + snapshotAt.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ', ' + age + ' old. Not live.';
+    return;
+  }
+  const mins = Math.floor((Date.now() - loadedAt) / 60000);
+  dot.className = 'dot live';
+  text.textContent = 'Live. ' + (forecastTime ? 'Forecast for ' + clock(forecastTime) + '. ' : '') + (mins < 1 ? 'Updated just now.' : 'Updated ' + mins + ' min ago.');
+}
+function setViewTime(date) {
+  viewOverride = date || null;
+  tickSun();
+  // The sun moves at once; the heavier readouts that follow the time catch up at most five times a second,
+  // so playing through time stays smooth and taps are not held up.
+  const since = performance.now() - timeFired;
+  clearTimeout(timeTimer);
+  if (since >= 200) { timeFired = performance.now(); fire('time', viewTime()); }
+  else timeTimer = setTimeout(() => { timeFired = performance.now(); fire('time', viewTime()); }, 200 - since);
+}
+let timeFired = -1e9, timeTimer = 0;
+function tickSun() {
+  const s = subsolar(viewTime());
+  sunDir.copy(toVec(s.lat, s.lon).normalize());
+  return s;
+}
+setInterval(() => { tickSun(); renderStatus(); renderPlaces(); if (isLive()) fire('time', viewTime()); fire('minute'); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && loadedAt && Date.now() - loadedAt > REFRESH_MS) refresh(); });
+
+// ---------- Interaction ----------
+$('btnNorth').addEventListener('click', () => flyTo(72, tickSun().lon + 180));
+$('btnSouth').addEventListener('click', () => flyTo(-72, tickSun().lon + 180));
+$('btnSpin').addEventListener('click', e => { controls.autoRotate = !controls.autoRotate; e.currentTarget.setAttribute('aria-pressed', String(controls.autoRotate)); });
+$('btnRefresh').addEventListener('click', () => { $('statusText').textContent = 'Reloading from NOAA…'; refresh(); });
+
+const raycaster = new THREE.Raycaster();
+let down = null;
+canvas.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener('pointerup', e => {
+  if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;
+  const r = canvas.getBoundingClientRect();
+  raycaster.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
+  const hit = raycaster.intersectObject(earth)[0];
+  if (hit) { const { lat, lon } = toLatLon(hit.point); choose(placeFromPin(lat, lon), false); }
+});
+
+
+// ---------- Start ----------
+resize();
+{
+  // Open looking down on the night side of the Arctic, where the lights are visible.
+  const s = tickSun();
+  camera.position.copy(toVec(62, s.lon + 180).multiplyScalar(homeDistance()));
+  controls.update();
+}
+const t0 = performance.now(); let lastFrame = 0;
+function frame() {
+  const seconds = (performance.now() - t0) / 1000;
+  fire('frame', seconds, seconds - lastFrame); lastFrame = seconds;
+  auroraUniforms.time.value = reducedMotion ? 0 : seconds;
+  if (flyTarget) {
+    const dist = camera.position.length();
+    const dir = camera.position.clone().normalize();
+    const angle = dir.angleTo(flyTarget);
+    if (angle < 0.004) flyTarget = null;
+    else {
+      const q = new THREE.Quaternion().setFromUnitVectors(dir, flyTarget);
+      dir.applyQuaternion(new THREE.Quaternion().slerp(q, reducedMotion ? 1 : 0.08));
+      camera.position.copy(dir.multiplyScalar(dist));
+    }
+  }
+  controls.update();
+  // Pin pulse and the label that follows it
+  const tag = $('tag');
+  if (pinMarker.visible) {
+    const phase = reducedMotion ? 0.4 : (performance.now() / 2600) % 1;
+    pinPulse.scale.setScalar(1 + phase * 2.2);
+    pinPulse.material.opacity = 0.75 * (1 - phase);
+    const facing = pinMarker.position.clone().normalize().dot(camera.position.clone().normalize());
+    const p = pinMarker.position.clone().project(camera);
+    tag.hidden = false;
+    tag.style.opacity = facing > 1 / camera.position.length() + 0.04 ? 1 : 0;
+    tag.style.transform = 'translate(' + ((p.x * 0.5 + 0.5) * window.innerWidth).toFixed(1) + 'px,' + ((-p.y * 0.5 + 0.5) * window.innerHeight).toFixed(1) + 'px) translateY(-50%)';
+  } else tag.hidden = true;
+  if (composer) composer.render(); else renderer.render(scene, camera);
+}
+renderer.setAnimationLoop(frame);
+refresh();
+
+// ---------- For the feature modules ----------
+function set_flyTarget(v) { flyTarget = v; }
+function set_down(v) { down = v; }
+export { $, DEG, HOOKS, MAG_POLE, SHARED, camera, canvas, controls, down, flyTarget, geomagLat, grid, gridPixels, haveGrid, homeDistance, isLive, kpForecast, reducedMotion, renderPlaces, scene, selected, setViewTime, showGrid, shownGrid, snapshotAt, subsolar, sunDir, sunElevation, tickSun, toVec, viewTime, zoned, set_flyTarget, set_down };

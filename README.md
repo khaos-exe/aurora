@@ -1,3 +1,20 @@
 # Northern lights watch
 
-A live 3D globe of the aurora forecast, built as a single HTML file. It draws the aurora oval, the Kp index and solar wind readings using public data from the NOAA Space Weather Prediction Center (SWPC), fetched in the browser.
+A live 3D globe of the aurora forecast: where the lights are right now, the next chances to see them from any city, the moon, cloud cover and a view from the ground.
+
+Live site: https://khaos-exe.github.io/aurora/
+
+## Data
+
+- Aurora forecast, Kp index and solar wind from NOAA SWPC, refreshed every five minutes.
+- Cloud cover from Open-Meteo.
+- Earth imagery from NASA Blue Marble.
+
+## Development
+
+```
+npm install
+npm run dev
+```
+
+`npm run build` writes the static site to `dist/`. Pushing to `main` builds and publishes it to GitHub Pages.
