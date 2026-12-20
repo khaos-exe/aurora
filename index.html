@@ -137,6 +137,7 @@
   .legend-bar { height: 3px; background: linear-gradient(90deg, rgba(60,255,150,0.1), #3cff96 30%, #d9ff5a 60%, #ff6fd0 100%); }
   .rail-foot { margin-top: auto; padding-top: 18px; }
 
+  .glance { display: none; }
   .dock { position: fixed; bottom: 24px; left: calc(420px + (100% - 420px) / 2); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: calc(100% - 452px); }
   .controls {
     display: flex; gap: 2px; padding: 4px; white-space: nowrap;
@@ -178,13 +179,16 @@
     .now b { font-size: 46px; }
     .picker { position: static; margin-top: 12px; }
     section { padding-top: 24px; margin-top: 24px; }
-    .dock { position: absolute; z-index: 3; left: 50%; top: calc(var(--hero, 56vh) - 64px); bottom: auto; max-width: calc(100% - 24px); }
+    .dock { position: absolute; z-index: 3; left: 50%; top: calc(var(--hero, 56vh) - 12px); bottom: auto; transform: translate(-50%, -100%); width: calc(100% - 24px); max-width: none; gap: 8px; }
+    .glance { display: flex; align-items: baseline; gap: 14px; width: 100%; box-sizing: border-box; padding: 0 6px 2px; color: var(--muted); font-size: 12.5px; white-space: nowrap; text-shadow: 0 1px 8px rgba(0,0,0,0.9); pointer-events: none; }
+    .glance b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 400 22px/1.1 var(--font-display); color: var(--ink); }
+    .glance i { font-style: normal; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .glance span:first-of-type i { color: var(--aurora); }
     .controls { background: rgba(10,13,21,0.55); }
     .btn { padding: 8px 12px; font-size: 12.5px; }
     #btnRefresh { display: none; }
     .tag b { font-size: 17px; }
-    #slot-bottom.in-page { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--rule); }
-    #slot-bottom.in-page:empty { display: none; }
+    #slot-bottom { width: 100%; }
   }
   @media (prefers-reduced-motion: reduce) { .scale i { transition: none; } .rail, .picker { animation: none; } }
 
@@ -279,11 +283,11 @@
 
 @media (prefers-reduced-motion: reduce) { .scrub-handle, .scrub-play { transition: none; } }
 @media (max-width: 760px) {
-  .scrub { width: 100%; padding: 0; background: none; border: 0; border-radius: 0; backdrop-filter: none; -webkit-backdrop-filter: none; }
-  .scrub-head { padding-left: 0; padding-bottom: 12px; flex-wrap: wrap; row-gap: 4px; }
-  .scrub-time { font-size: 22px; }
-  .scrub-row { gap: 12px; }
-  .scrub-days span { font-size: 10.5px; letter-spacing: 0.04em; }
+  .scrub { width: 100%; padding: 10px 12px 4px; border-radius: 14px; background: rgba(10,13,21,0.55); }
+  .scrub-head { padding-left: 0; padding-bottom: 6px; }
+  .scrub-time { font-size: 16px; }
+  .scrub-row { gap: 10px; }
+  .scrub-days span { font-size: 10px; letter-spacing: 0.04em; }
 }
 @media (max-width: 480px) {
   .scrub-head { flex-wrap: wrap; row-gap: 2px; }
@@ -448,6 +452,7 @@ body.intro-tagfade .tag { transition: opacity 0.9s 0.5s; }
 </aside>
 
 <div class="dock">
+<div class="glance" id="glance" aria-hidden="true"><b id="glPlace"></b><span><i id="glPct">–</i> chance now</span><span>Kp <i id="glKp">–</i></span></div>
 <div id="slot-bottom"></div>
 <nav class="controls" id="controls" aria-label="Globe controls">
   <button class="btn" id="btnNorth" type="button">North pole</button>
@@ -801,11 +806,12 @@ try {
   composer.addPass(new OutputPass());
 } catch (e) { composer = null; }
 const phone = () => window.innerWidth <= 760;
+const DOCK_H = 192;   // room kept under the globe on phones for the readout, the time bar and the buttons
 let heroH = 0, lastW = 0, lastH = 0;
 // How far back the camera sits by default: close on wide screens, and on phones far enough for the whole globe to fit its hero area.
 function homeDistance() {
   if (!phone()) return 3.3;
-  const d = Math.min(window.innerWidth * 0.94, heroH - 150);
+  const d = Math.min(window.innerWidth * 0.94, heroH - DOCK_H - 84);
   return Math.sqrt(1 + Math.pow(lastH / (d * Math.tan(camera.fov * Math.PI / 360)), 2));
 }
 function resize() {
@@ -813,23 +819,24 @@ function resize() {
   // Phone browsers resize when the address bar slides away: keep the scene steady unless the screen really changed.
   if (phone() && w === lastW && Math.abs(h - lastH) < 170) return;
   lastW = w; lastH = h;
-  heroH = phone() ? Math.round(Math.max(Math.min(h * 0.58, w * 1.25), 330)) : 0;
+  heroH = phone() ? Math.round(Math.max(Math.min(h - 104, w * 1.9), 420)) : 0;
   document.documentElement.style.setProperty('--hero', heroH + 'px');
   document.documentElement.style.setProperty('--scene-h', phone() ? h + 'px' : '100%');
   renderer.setSize(w, h, false);
   if (composer) { composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5)); composer.setSize(w, h); }
   camera.aspect = w / h;
   // Keep the globe clear of the side panel on wide screens, and centred in the hero area on phones.
-  if (!phone()) camera.setViewOffset(w, h, -Math.min(210, w * 0.15), 0, w, h); else camera.setViewOffset(w, h, 0, h / 2 - (heroH * 0.5 + 16), w, h);
+  if (!phone()) camera.setViewOffset(w, h, -Math.min(210, w * 0.15), 0, w, h); else camera.setViewOffset(w, h, 0, h / 2 - (68 + heroH - DOCK_H) / 2, w, h);
   camera.updateProjectionMatrix();
   controls.maxDistance = Math.max(7, homeDistance() * 1.25);
-  // The time bar sits under the globe on wide screens and inside the page on phones.
-  const slot = document.getElementById('slot-bottom'), dock = document.querySelector('.dock'), spot = document.querySelector('.rail .spot');
-  if (phone() && slot.parentNode === dock) { spot.after(slot); slot.classList.add('in-page'); }
-  else if (!phone() && slot.parentNode !== dock) { dock.prepend(slot); slot.classList.remove('in-page'); }
 }
 window.addEventListener('resize', resize);
 resize();
+// The one-line readout under the globe on phones mirrors the figures in the page below.
+for (const [from, to] of [['placeName', 'glPlace'], ['nowPct', 'glPct'], ['kpValue', 'glKp']]) {
+  const a = document.getElementById(from), b = document.getElementById(to), copy = () => { b.textContent = a.textContent; };
+  new MutationObserver(copy).observe(a, { childList: true, characterData: true, subtree: true }); copy();
+}
 
 // ---------- Readouts ----------
 function sampleGrid(lat, lon) {
