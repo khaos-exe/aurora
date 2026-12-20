@@ -158,14 +158,33 @@
   .tag b { display: block; font: 400 19px/1.1 var(--font-display); text-shadow: 0 1px 12px rgba(0,0,0,0.9); white-space: nowrap; }
   .tag span { display: block; margin-top: 3px; font-size: 10.5px; letter-spacing: 0.08em; color: rgba(244,241,234,0.72); font-variant-numeric: tabular-nums; text-shadow: 0 1px 8px rgba(0,0,0,0.9); white-space: nowrap; }
 
+  /* Phones: the globe is a hero at the top and everything else is one scrolling page beneath it. */
   @media (max-width: 760px) {
-    .rail { inset: auto 0 0 0; width: auto; max-height: 50%; padding: 20px 20px 18px; background: rgba(4,6,11,0.95); border-top: 1px solid var(--rule); animation: none; }
-    .spot { padding-top: 18px; margin-top: 16px; }
-    .place-name { font-size: 36px; } .place-name.long { font-size: 28px; }
-    .now b { font-size: 40px; }
-    .picker { position: static; margin-top: 12px; }
-    .dock { left: 50%; bottom: calc(50% + 10px); max-width: calc(100% - 24px); }
+    html, body { height: auto; min-height: 100%; }
+    body { overflow: hidden auto; font-size: 14px; overscroll-behavior-y: none; }
+    #scene { height: var(--scene-h, 100%); }
     .vignette { display: none; }
+    .rail {
+      position: relative; inset: auto; z-index: 2; width: auto; max-height: none; overflow: visible;
+      margin-top: var(--hero, 56vh); padding: 2px 22px calc(36px + env(safe-area-inset-bottom));
+      background: var(--sky); animation: none;
+    }
+    .rail::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 110px; background: linear-gradient(to top, var(--sky) 0%, rgba(4,6,11,0.7) 45%, rgba(4,6,11,0) 100%); pointer-events: none; }
+    .brand { position: absolute; left: 22px; right: 22px; top: calc(18px + env(safe-area-inset-top) - var(--hero, 56vh)); pointer-events: none; gap: 6px; }
+    .wordmark { font-size: 21px; }
+    .status { font-size: 11.5px; text-shadow: 0 1px 8px rgba(0,0,0,0.9); }
+    .spot { padding-top: 0; margin-top: 0; border-top: 0; }
+    .place-name { font-size: 44px; } .place-name.long { font-size: 32px; }
+    .now b { font-size: 46px; }
+    .picker { position: static; margin-top: 12px; }
+    section { padding-top: 24px; margin-top: 24px; }
+    .dock { position: absolute; z-index: 3; left: 50%; top: calc(var(--hero, 56vh) - 64px); bottom: auto; max-width: calc(100% - 24px); }
+    .controls { background: rgba(10,13,21,0.55); }
+    .btn { padding: 8px 12px; font-size: 12.5px; }
+    #btnRefresh { display: none; }
+    .tag b { font-size: 17px; }
+    #slot-bottom.in-page { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--rule); }
+    #slot-bottom.in-page:empty { display: none; }
   }
   @media (prefers-reduced-motion: reduce) { .scale i { transition: none; } .rail, .picker { animation: none; } }
 
@@ -190,8 +209,6 @@
   .clouds-meter i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--muted); transition: width 0.6s ease; }
   @media (prefers-reduced-motion: reduce) { .clouds-meter i { transition: none; } }
   .clouds-link { color: var(--muted); text-underline-offset: 2px; }
-  /* A fifth button in the control pill: tighten it on phones so it still fits at 390px */
-  @media (max-width: 480px) { #controls .btn { padding: 7px 8px; } #controls { max-width: 100%; overflow-x: auto; scrollbar-width: none; } }
 
 /* Time scrubber, above the control pill */
 .scrub {
@@ -262,11 +279,11 @@
 
 @media (prefers-reduced-motion: reduce) { .scrub-handle, .scrub-play { transition: none; } }
 @media (max-width: 760px) {
-  .scrub { width: calc(100vw - 24px); padding: 10px 12px 4px; border-radius: 14px; }
-  .scrub-head { padding-left: 0; }
-  .scrub-time { font-size: 16px; }
-  .scrub-row { gap: 10px; }
-  .scrub-days span { font-size: 10px; letter-spacing: 0.04em; }
+  .scrub { width: 100%; padding: 0; background: none; border: 0; border-radius: 0; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .scrub-head { padding-left: 0; padding-bottom: 12px; flex-wrap: wrap; row-gap: 4px; }
+  .scrub-time { font-size: 22px; }
+  .scrub-row { gap: 12px; }
+  .scrub-days span { font-size: 10.5px; letter-spacing: 0.04em; }
 }
 @media (max-width: 480px) {
   .scrub-head { flex-wrap: wrap; row-gap: 2px; }
@@ -783,16 +800,36 @@ try {
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.55, 0.7, 0.82));
   composer.addPass(new OutputPass());
 } catch (e) { composer = null; }
+const phone = () => window.innerWidth <= 760;
+let heroH = 0, lastW = 0, lastH = 0;
+// How far back the camera sits by default: close on wide screens, and on phones far enough for the whole globe to fit its hero area.
+function homeDistance() {
+  if (!phone()) return 3.3;
+  const d = Math.min(window.innerWidth * 0.94, heroH - 150);
+  return Math.sqrt(1 + Math.pow(lastH / (d * Math.tan(camera.fov * Math.PI / 360)), 2));
+}
 function resize() {
-  const w = window.innerWidth, h = window.innerHeight;
+  const w = window.innerWidth; let h = window.innerHeight;
+  // Phone browsers resize when the address bar slides away: keep the scene steady unless the screen really changed.
+  if (phone() && w === lastW && Math.abs(h - lastH) < 170) return;
+  lastW = w; lastH = h;
+  heroH = phone() ? Math.round(Math.max(Math.min(h * 0.58, w * 1.25), 330)) : 0;
+  document.documentElement.style.setProperty('--hero', heroH + 'px');
+  document.documentElement.style.setProperty('--scene-h', phone() ? h + 'px' : '100%');
   renderer.setSize(w, h, false);
   if (composer) { composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5)); composer.setSize(w, h); }
   camera.aspect = w / h;
-  // Keep the globe clear of the side panel on wide screens.
-  if (w > 760) camera.setViewOffset(w, h, -Math.min(210, w * 0.15), 0, w, h); else camera.setViewOffset(w, h, 0, h * 0.17, w, h);
+  // Keep the globe clear of the side panel on wide screens, and centred in the hero area on phones.
+  if (!phone()) camera.setViewOffset(w, h, -Math.min(210, w * 0.15), 0, w, h); else camera.setViewOffset(w, h, 0, h / 2 - (heroH * 0.5 + 16), w, h);
   camera.updateProjectionMatrix();
+  controls.maxDistance = Math.max(7, homeDistance() * 1.25);
+  // The time bar sits under the globe on wide screens and inside the page on phones.
+  const slot = document.getElementById('slot-bottom'), dock = document.querySelector('.dock'), spot = document.querySelector('.rail .spot');
+  if (phone() && slot.parentNode === dock) { spot.after(slot); slot.classList.add('in-page'); }
+  else if (!phone() && slot.parentNode !== dock) { dock.prepend(slot); slot.classList.remove('in-page'); }
 }
 window.addEventListener('resize', resize);
+resize();
 
 // ---------- Readouts ----------
 function sampleGrid(lat, lon) {
@@ -2765,7 +2802,7 @@ if (play) {
   const FLIGHT = 4.4;            // seconds from commit to landing
   const WAIT = 8;                // give up waiting for data after this long
   const REVEAL_AT = 0.8;         // fraction of the flight when the panels start to fade in
-  const rEnd = DESKTOP ? 3.3 : 6.2;
+  const rEnd = homeDistance();
   const rStart = rEnd * (DESKTOP ? 7 : 4.2);
 
   // Remember what the controls were doing, and keep them out of the way while flying.
@@ -2913,7 +2950,7 @@ resize();
 {
   // Open looking down on the night side of the Arctic, where the lights are visible.
   const s = tickSun();
-  camera.position.copy(toVec(62, s.lon + 180).multiplyScalar(window.innerWidth > 760 ? 3.3 : 6.2));
+  camera.position.copy(toVec(62, s.lon + 180).multiplyScalar(homeDistance()));
   controls.update();
 }
 const t0 = performance.now(); let lastFrame = 0;
