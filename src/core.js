@@ -396,11 +396,15 @@ function skyAt(lat, lon) {
   return { key: 'day', label: 'daylight' };
 }
 // The answer for this place right now: a short headline and one sentence of advice.
-function verdict(pct, sky) {
+function verdict(pct, sky, cloud) {
   if (sky.key === 'day') return pct >= 10
     ? ['Hidden by daylight', 'Aurora is active overhead, but it cannot be seen until the sky is dark.']
     : ['Daylight here now', 'Nothing to see until the sky is dark.'];
   const dim = sky.key === 'twilight' ? ' Twilight will wash out the fainter light.' : '';
+  // Cloud cover in percent, when the weather forecast has loaded. Overcast hides even a strong display.
+  if (cloud != null && cloud >= 88 && pct >= 5) return ['Hidden by cloud', (pct >= 50 ? 'Aurora is likely overhead' : pct >= 20 ? 'There is a fair chance overhead' : 'There is a faint chance overhead') + ', but the sky is overcast.'];
+  const gaps = cloud != null && cloud >= 65 && pct >= 5 ? ' Cloud is heavy, so look for gaps.' : '';
+  if (gaps) return [pct >= 20 ? 'Worth a look through the gaps' : 'A faint chance through the gaps', (pct >= 50 ? 'Aurora is likely overhead.' : pct >= 20 ? 'A fair chance overhead.' : 'Look low toward the pole for a glow.') + gaps + dim];
   if (pct >= 50) return ['Go outside and look up', 'Aurora is likely overhead right now.' + dim];
   if (pct >= 20) return ['Worth a look right now', 'A fair chance overhead. Get away from city lights.' + dim];
   if (pct >= 5) return ['A faint chance right now', 'Look low toward the pole for a glow.' + dim];
@@ -605,9 +609,10 @@ function renderPlaces() {
   const pct = sampleGrid(selected.lat, selected.lon), sky = skyAt(selected.lat, selected.lon);
   $('nowPct').textContent = Math.round(pct) + '%';
   $('nowFill').style.width = Math.round(pct) + '%';
-  const [head, advice] = verdict(pct, sky);
+  const cloudNow = SHARED.clouds ? SHARED.clouds.coverAt(selected.lat, selected.lon, Date.now()) : null;
+  const [head, advice] = verdict(pct, sky, cloudNow);
   $('nowHead').textContent = head;
-  $('nowHead').className = pct >= 20 && sky.key !== 'day' ? 'good' : '';
+  $('nowHead').className = pct >= 20 && sky.key !== 'day' && !(cloudNow >= 88) ? 'good' : '';
   $('nowText').textContent = advice;
   $('skyHead').textContent = SKY_TEXT[sky.key][0];
   $('skyHead').className = sky.key === 'dark' ? '' : 'warn';
