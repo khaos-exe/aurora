@@ -260,9 +260,10 @@ HOOKS.frame.push(() => {
 // ---- the moon line in the place spotlight ----
 const SVGNS = 'http://www.w3.org/2000/svg';
 const moonEl = document.createElement('div');
-moonEl.className = 'moonline';
+moonEl.className = 'fact';
 moonEl.hidden = true;
-moonEl.title = 'Worked out from orbital formulas for this place. Times are good to a few minutes.';
+const moonKey = document.createElement('dt'); moonKey.textContent = 'Moon';
+const moonVal = document.createElement('dd'); moonVal.className = 'moonline';
 const glyph = document.createElementNS(SVGNS, 'svg');
 glyph.setAttribute('class', 'moon-glyph'); glyph.setAttribute('viewBox', '-16 -16 32 32'); glyph.setAttribute('aria-hidden', 'true');
 const glyphDisc = document.createElementNS(SVGNS, 'circle');
@@ -270,13 +271,12 @@ glyphDisc.setAttribute('r', '14'); glyphDisc.setAttribute('class', 'moon-dark');
 const glyphLit = document.createElementNS(SVGNS, 'path');
 glyphLit.setAttribute('class', 'moon-lit');
 glyph.append(glyphDisc, glyphLit);
-const moonText = document.createElement('div');
-const moonHead = document.createElement('strong');
+const moonHead = document.createElement('b');
 const moonTimes = document.createElement('span');
 const moonWarn = document.createElement('span');
-moonWarn.className = 'moon-warn';
-moonText.append(moonHead, moonTimes, moonWarn);
-moonEl.append(glyph, moonText);
+moonWarn.className = 'warn';
+moonVal.append(glyph, moonHead, moonTimes, moonWarn);
+moonEl.append(moonKey, moonVal);
 $('slot-spot').append(moonEl);
 
 function drawGlyph(illum, angle) {
@@ -302,11 +302,11 @@ function upText(n, fmt, now) {
 function warnText(n, illum, fmt) {
   if (!n.dark || illum < 0.5 || n.upMs < 3600000) return '';
   const len = n.end - n.start;
-  if (n.upMs >= 0.75 * len) return 'Bright moon tonight: faint aurora will be harder to see.';
+  if (n.upMs >= 0.75 * len) return 'Bright enough to wash out faint aurora tonight.';
   const s = n.spans[0];
-  if (s.rise != null && s.rise > n.start) return 'Bright moon from ' + fmt.time.format(s.rise) + ', so the evening is the darker part of the night.';
-  if (s.set != null && s.set < n.end) return 'Bright moon until ' + fmt.time.format(s.set) + '. Faint aurora is easier to see after it sets.';
-  return 'Bright moon tonight: faint aurora will be harder to see.';
+  if (s.rise != null && s.rise > n.start) return 'Bright from ' + fmt.time.format(s.rise) + '. The evening before it rises is darker.';
+  if (s.set != null && s.set < n.end) return 'Bright until ' + fmt.time.format(s.set) + '. Faint aurora is easier to see after it sets.';
+  return 'Bright enough to wash out faint aurora tonight.';
 }
 function renderMoon() {
   if (!selected) { moonEl.hidden = true; return; }

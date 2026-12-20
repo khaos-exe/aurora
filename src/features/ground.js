@@ -30,7 +30,7 @@ gvBtn.type = 'button'; gvBtn.className = 'gv-open'; gvBtn.hidden = true;
 gvBtn.innerHTML = '<svg width="18" height="12" viewBox="0 0 18 12" aria-hidden="true"><path d="M1 11h16" stroke="currentColor" stroke-width="1.2"/><path d="M3.5 11a5.5 5.5 0 0 1 11 0" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="1.6 1.8"/></svg>';
 const gvBtnText = document.createElement('span'); gvBtnText.textContent = 'View from the ground';
 gvBtn.append(gvBtnText);
-$('slot-spot').append(gvBtn);
+$('slot-actions').append(gvBtn);
 
 const gvRoot = document.createElement('div');
 gvRoot.className = 'gv'; gvRoot.hidden = true;
@@ -334,7 +334,7 @@ function gvMeta2() {
   const t = viewTime(), f = zoned(selected.tz);
   const s = Math.round(GV.sunEl);
   const sun = s > 0 ? 'sun ' + s + '° up' : s === 0 ? 'sun on the horizon' : 'sun ' + (-s) + '° below the horizon';
-  gvMeta.textContent = 'Facing ' + gvWord(GV.az) + ' · ' + (isLive() ? '' : f.day.format(t) + ', ') + f.time.format(t) + (selected.tz ? ' local time' : ' your time') + ' · ' + sun;
+  gvMeta.textContent = 'Facing ' + gvWord(GV.az) + ' at ' + (isLive() ? '' : f.day.format(t) + ', ') + f.time.format(t) + (selected.tz ? ' local time' : ' your time') + '. ' + sun.charAt(0).toUpperCase() + sun.slice(1) + '.';
 }
 
 // ---- Layout and drawing ----

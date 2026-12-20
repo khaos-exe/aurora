@@ -224,7 +224,7 @@ function draw() {
   whenRel.textContent = live ? '' : rel(t - now);
   const kp = kpAt(t);
   kpText.textContent = !live && kp != null ? 'Kp ' + kp.toFixed(1) : '';
-  srcText.textContent = live ? (typeof snapshotAt !== 'undefined' && snapshotAt ? 'NOAA forecast, saved snapshot' : 'Live NOAA forecast') : t > now ? 'Modelled from the Kp forecast' : 'Modelled from observed Kp';
+  srcText.textContent = live ? (snapshotAt ? 'Saved forecast' : 'Live forecast') : t > now ? 'Estimate from the Kp forecast' : 'Estimate from measured Kp';
   handle.setAttribute('aria-valuenow', String(Math.round((t - now) / HOUR)));
   handle.setAttribute('aria-valuetext', (live ? 'Now' : fDay.format(d) + ', ' + fTime.format(d) + ', ' + rel(t - now)) + '. ' + srcText.textContent);
   playBtn.classList.toggle('on', playing);

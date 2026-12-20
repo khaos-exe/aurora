@@ -143,18 +143,20 @@ HOOKS.windowNote.push((w, place) => {
   for (let t = w.start; t <= Math.max(w.start, w.end - HOUR / 2); t += HOUR) { want++; const c = coverAt(place.lat, place.lon, t); if (c != null) { sum += c; got++; } }
   if (!got || got < want / 2) return null;
   const c = sum / got;
-  return describe(c) + ', ' + pctText(c) + (c >= 88 ? ', unlikely to be visible' : c >= 65 ? ', you will need gaps in the cloud' : '');
+  return describe(c) + ', ' + pctText(c) + (c >= 88 ? '. Unlikely to be visible' : c >= 65 ? '. You will need gaps' : '');
 });
 
 // ---------- Text in the place spotlight ----------
 const skyRow = document.createElement('div');
-skyRow.className = 'clouds-sky'; skyRow.hidden = true;
-const skyLabel = document.createElement('span'); skyLabel.className = 'clouds-k';
-const skyValue = document.createElement('span'); skyValue.className = 'clouds-v';
-const skyMeter = document.createElement('span'); skyMeter.className = 'clouds-meter'; skyMeter.setAttribute('aria-hidden', 'true');
+skyRow.className = 'fact'; skyRow.hidden = true;
+const skyLabel = document.createElement('dt'); skyLabel.textContent = 'Cloud';
+const skyCell = document.createElement('dd');
+const skyValue = document.createElement('b');
+const skySrc = document.createElement('span');
+const skyMeter = document.createElement('i'); skyMeter.className = 'meter cloud'; skyMeter.setAttribute('aria-hidden', 'true');
 const skyFill = document.createElement('i'); skyMeter.append(skyFill);
-const skySrc = document.createElement('span'); skySrc.className = 'clouds-src';
-skyRow.append(skyLabel, skyValue, skySrc, skyMeter);
+skyCell.append(skyValue, skySrc, skyMeter);
+skyRow.append(skyLabel, skyCell);
 $('slot-spot').append(skyRow);
 
 // The method note under the viewing windows says cloud is not included; correct it while cloud data is in use.
@@ -167,12 +169,10 @@ function renderCloudText() {
   if (c == null) skyRow.hidden = true;
   else {
     skyRow.hidden = false;
-    skyLabel.textContent = isLive() ? 'Sky now' : 'Sky then';
-    skyValue.textContent = describe(c) + ', ' + Math.round(c) + '% cloud';
+    skyValue.textContent = describe(c) + ', ' + Math.round(c) + '%';
+    skyValue.className = c >= 65 ? 'warn' : '';
     skyFill.style.width = Math.round(c) + '%';
-    const exact = point && Math.abs(selected.lat - point.lat) < 0.05 && Math.abs(selected.lon - point.lon) < 0.05;
-    skySrc.textContent = exact ? 'model forecast' : 'model grid';
-    skyRow.title = 'Forecast cloud cover from the Open-Meteo weather model, not an observation.';
+    skySrc.textContent = (c >= 88 ? 'Likely to hide the aurora' : c >= 65 ? 'You will need gaps in the cloud' : c >= 35 ? 'Some of the sky is open' : 'Open sky') + (isLive() ? '' : ', at the time shown');
   }
   if (!fineNote) return;
   if (!field) { fineNote.textContent = fineOriginal; return; }
@@ -268,7 +268,6 @@ let cloudsOn = true;
 try { cloudsOn = localStorage.getItem(TOGGLE_KEY) !== 'off'; } catch (e) {}
 const cloudBtn = document.createElement('button');
 cloudBtn.className = 'btn'; cloudBtn.type = 'button'; cloudBtn.textContent = 'Clouds'; cloudBtn.hidden = true;
-cloudBtn.title = 'Forecast cloud cover from a weather model, on a coarse grid';
 cloudBtn.setAttribute('aria-pressed', String(cloudsOn));
 cloudBtn.addEventListener('click', () => {
   cloudsOn = !cloudsOn;

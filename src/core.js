@@ -395,14 +395,18 @@ function skyAt(lat, lon) {
   if (elev < -0.8) return { key: 'twilight', label: 'twilight' };
   return { key: 'day', label: 'daylight' };
 }
+// The answer for this place right now: a short headline and one sentence of advice.
 function verdict(pct, sky) {
-  if (sky.key === 'day') return pct >= 10 ? 'Aurora is active overhead, but the sun is up, so it cannot be seen yet.' : 'The sun is up here. Nothing to see for now.';
+  if (sky.key === 'day') return pct >= 10
+    ? ['Hidden by daylight', 'Aurora is active overhead, but it cannot be seen until the sky is dark.']
+    : ['Daylight here now', 'Nothing to see until the sky is dark.'];
   const dim = sky.key === 'twilight' ? ' Twilight will wash out the fainter light.' : '';
-  if (pct >= 50) return 'Strong chance of aurora overhead. Go outside and look up.' + dim;
-  if (pct >= 20) return 'Fair chance of aurora overhead. Worth a look away from city lights.' + dim;
-  if (pct >= 5) return 'A small chance overhead. Look low toward the pole for a glow.' + dim;
-  return 'Quiet overhead. If the oval is nearby you may still see a glow on the horizon.' + dim;
+  if (pct >= 50) return ['Go outside and look up', 'Aurora is likely overhead right now.' + dim];
+  if (pct >= 20) return ['Worth a look right now', 'A fair chance overhead. Get away from city lights.' + dim];
+  if (pct >= 5) return ['A faint chance right now', 'Look low toward the pole for a glow.' + dim];
+  return ['Quiet right now', 'If the oval is nearby you may still see a glow low on the horizon.' + dim];
 }
+const SKY_TEXT = { dark: ['Dark', 'Good for viewing'], twilight: ['Twilight', 'Too bright for faint aurora'], day: ['Daylight', 'Too bright to see aurora'] };
 const fmtCoords = (lat, lon) => Math.abs(lat).toFixed(2) + '° ' + (lat >= 0 ? 'N' : 'S') + '   ' + Math.abs(lon).toFixed(2) + '° ' + (lon >= 0 ? 'E' : 'W');
 
 let haveGrid = false;
@@ -506,7 +510,7 @@ function placeFromPin(lat, lon) {
   if (!n) return { name: 'Open water', country: 'No city within reach', lat, lon, tz: null, kind: 'pin' };
   const km = Math.round(n.km / 10) * 10;
   if (n.km <= 40) return { name: n.city.name, country: n.city.country, lat, lon, tz: n.city.tz, kind: 'pin' };
-  if (n.km <= 500) return { name: 'Near ' + n.city.name, country: n.city.country + ' · ' + km + ' km away', lat, lon, tz: n.city.tz, kind: 'pin' };
+  if (n.km <= 500) return { name: 'Near ' + n.city.name, country: n.city.country + ', ' + km + ' km away', lat, lon, tz: n.city.tz, kind: 'pin' };
   return { name: 'Remote spot', country: km.toLocaleString() + ' km from ' + n.city.name + ', ' + n.city.country, lat, lon, tz: null, kind: 'pin' };
 }
 function choose(place, fly) {
@@ -521,7 +525,6 @@ function choose(place, fly) {
 }
 function renderSpot() {
   if (!selected) return;
-  $('spotKind').textContent = selected.kind === 'pin' ? 'Dropped pin' : 'Selected place';
   $('placeName').textContent = selected.name;
   $('placeName').classList.toggle('long', selected.name.length > 13);
   $('placeCountry').textContent = selected.country;
@@ -601,9 +604,14 @@ function renderPlaces() {
   if (!$('picker').hidden) renderPicker();
   const pct = sampleGrid(selected.lat, selected.lon), sky = skyAt(selected.lat, selected.lon);
   $('nowPct').textContent = Math.round(pct) + '%';
-  $('nowPct').className = pct >= 20 && sky.key !== 'day' ? 'good' : '';
-  $('nowHead').textContent = 'Chance overhead now, ' + sky.label;
-  $('nowText').textContent = verdict(pct, sky);
+  $('nowFill').style.width = Math.round(pct) + '%';
+  const [head, advice] = verdict(pct, sky);
+  $('nowHead').textContent = head;
+  $('nowHead').className = pct >= 20 && sky.key !== 'day' ? 'good' : '';
+  $('nowText').textContent = advice;
+  $('skyHead').textContent = SKY_TEXT[sky.key][0];
+  $('skyHead').className = sky.key === 'dark' ? '' : 'warn';
+  $('skyText').textContent = SKY_TEXT[sky.key][1];
   const now = Date.now(), f = zoned(selected.tz), r = predict(selected.lat, selected.lon, now);
   $('tzNote').textContent = selected.tz ? 'local time there' : 'your time';
   const ol = $('windows'), ahead = $('aheadNote');
@@ -619,18 +627,27 @@ function renderPlaces() {
   }
   ol.replaceChildren(...r.list.map(w => {
     const li = document.createElement('li'); li.className = 'win';
-    const day = document.createElement('span'); day.className = 'day'; day.textContent = f.day.format(w.start);
+    // The night in progress also has a live reading: let it pull the forecast rating up or down a step.
+    let lv = w.lv, liveNote = null;
+    if (w.start <= now && w.src !== 'outlook') {
+      const cap = pct < 5 ? 2 : pct < 20 ? 3 : 4, floor = pct >= 50 ? 4 : pct >= 20 ? 3 : 0;
+      if (lv > cap) { lv = cap; liveNote = 'Quieter than forecast so far, ' + Math.round(pct) + '% overhead now'; }
+      else if (lv < floor) { lv = floor; liveNote = 'Stronger than forecast, ' + Math.round(pct) + '% overhead now'; }
+    }
+    const day = document.createElement('span'); day.className = 'day'; day.textContent = w.start <= now ? 'Tonight' : f.day.format(w.start);
     const time = document.createElement('span'); time.className = 'time';
     time.textContent = w.end - w.start >= 23.5 * 3600000 ? 'Dark all day' : (w.start <= now ? 'Now' : f.time.format(w.start)) + ' to ' + f.time.format(w.end);
     const rate = document.createElement('span'); rate.className = 'rate';
     const pips = document.createElement('span'); pips.className = 'pips';
-    for (let i = 1; i <= 4; i++) { const pip = document.createElement('i'); if (i <= w.lv) pip.className = 'on'; pips.append(pip); }
-    const label = document.createElement('span');
-    label.textContent = RATING[w.lv] + ' · Kp ' + Math.round(w.kp) + (w.src === 'outlook' ? ' in the long-range outlook' : ' forecast');
-    rate.append(pips, label);
+    for (let i = 1; i <= 4; i++) { const pip = document.createElement('i'); if (i <= lv) pip.className = 'on'; pips.append(pip); }
+    const label = document.createElement('span'); label.textContent = RATING[lv];
+    const kp = document.createElement('span'); kp.className = 'kpn';
+    kp.textContent = 'Kp ' + Math.round(w.kp) + (w.src === 'outlook' ? ', long-range outlook' : '');
+    rate.append(pips, label, kp);
     li.append(day, time, rate);
     const notes = HOOKS.windowNote.map(f => { try { return f(w, selected); } catch (e) { return null; } }).filter(Boolean);
-    if (notes.length) { const extra = document.createElement('span'); extra.className = 'extra'; extra.textContent = notes.join(' · '); li.append(extra); }
+    if (liveNote) notes.unshift(liveNote);
+    for (const note of notes) { const extra = document.createElement('span'); extra.className = 'extra'; extra.textContent = note; li.append(extra); }
     return li;
   }));
   if (r.best) { ahead.hidden = false; ahead.textContent = 'Strongest night ahead: ' + f.day.format(r.best.start) + ', when Kp ' + Math.round(r.best.kp) + ' is expected (' + RATING[r.best.lv].toLowerCase() + ').'; }
@@ -703,7 +720,8 @@ function applyKp(json, nowJson) {
   $('kpValue').style.color = last.kp >= 4 ? 'var(--aurora)' : '';
   $('kpFill').style.width = Math.max(0, Math.min(100, last.kp / 9 * 100)) + '%';
   $('kpLabel').textContent = KP_LABELS[Math.max(0, Math.min(9, Math.floor(last.kp)))];
-  $('kpSub').textContent = last.kp >= 5 ? 'Aurora may reach well south of its usual zone' : last.kp >= 4 ? 'Good night for high latitudes' : 'Aurora stays near the Arctic';
+  $('kpSub').textContent = last.kp >= 5 ? 'Aurora can spread far from the poles' : last.kp >= 4 ? 'A good night at high latitudes' : 'Aurora stays close to the poles';
+  $('kpFill').classList.toggle('storm', last.kp >= 5);
   const recent = rows.slice(-16);
   $('kpBars').replaceChildren(...recent.map(r => {
     const s = document.createElement('span');
@@ -783,7 +801,7 @@ async function refresh() {
   if (haveGrid && !readyFired) { readyFired = true; fire('ready'); fire('place', selected); }
   fire('data');
   timer = setTimeout(refresh, lastError ? RETRY_MS : REFRESH_MS);
-  $('dataNote').textContent = snapshotAt ? 'a saved snapshot. This hosted page cannot call NOAA itself.' : '30 to 90 minute forecast, reloaded every 5 minutes.';
+  $('dataNote').textContent = snapshotAt ? 'shown here from a saved snapshot, because this hosted page cannot call NOAA itself.' : 'looks 30 to 90 minutes ahead and reloads every 5 minutes.';
 }
 function renderStatus() {
   const dot = $('statusDot'), text = $('statusText');
@@ -797,12 +815,12 @@ function renderStatus() {
     const h = (Date.now() - snapshotAt) / 3600000;
     const age = h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' days';
     dot.className = 'dot error';
-    text.textContent = 'Snapshot from ' + snapshotAt.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ', ' + age + ' old. Not live.';
+    text.textContent = 'Not live. Snapshot from ' + snapshotAt.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ', ' + age + ' old';
     return;
   }
   const mins = Math.floor((Date.now() - loadedAt) / 60000);
   dot.className = 'dot live';
-  text.textContent = 'Live. ' + (forecastTime ? 'Forecast for ' + clock(forecastTime) + '. ' : '') + (mins < 1 ? 'Updated just now.' : 'Updated ' + mins + ' min ago.');
+  text.textContent = 'Live, ' + (mins < 1 ? 'updated just now' : 'updated ' + mins + ' min ago');
 }
 function setViewTime(date) {
   viewOverride = date || null;

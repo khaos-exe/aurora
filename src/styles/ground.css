@@ -1,11 +1,11 @@
 /* View from the ground: a quiet link in the spotlight, and a full-window sky layer */
 .gv-open {
-  display: inline-flex; align-items: center; gap: 10px; margin-top: 18px; padding: 0 0 3px;
-  background: none; border: 0; border-bottom: 1px solid var(--rule); color: var(--muted);
-  font: 500 12.5px var(--font-body); cursor: pointer; transition: color 0.15s, border-color 0.15s;
+  display: inline-flex; align-items: center; gap: 10px; padding: 9px 16px 9px 14px;
+  background: rgba(214,224,240,0.05); border: 1px solid rgba(214,224,240,0.16); border-radius: 999px; color: var(--ink);
+  font: 500 12.5px var(--font-body); cursor: pointer; transition: background 0.15s, border-color 0.15s;
 }
 .gv-open svg { color: var(--aurora); opacity: 0.8; }
-.gv-open:hover { color: var(--ink); border-color: var(--muted); }
+.gv-open:hover { background: rgba(214,224,240,0.1); border-color: rgba(214,224,240,0.3); }
 .gv-open[hidden] { display: none; }
 
 .gv { position: fixed; inset: 0; z-index: 50; background: var(--sky); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; animation: gv-in 0.35s ease-out both; }
@@ -21,14 +21,14 @@
   background: linear-gradient(180deg, rgba(4,6,11,0.6) 0%, rgba(4,6,11,0.28) 55%, rgba(4,6,11,0) 100%);
 }
 .gv-head > div { min-width: 0; }
-.gv-eyebrow { font-size: 10.5px; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }
+.gv-eyebrow { font-size: 12.5px; color: var(--muted); }
 .gv-name { margin-top: 8px; font: 400 34px/1 var(--font-display); letter-spacing: -0.01em; text-shadow: 0 1px 14px rgba(0,0,0,0.5); overflow-wrap: anywhere; }
-.gv-meta { margin-top: 8px; font-size: 12px; color: rgba(244,241,234,0.74); font-variant-numeric: tabular-nums; text-shadow: 0 1px 10px rgba(0,0,0,0.6); }
+.gv-meta { margin-top: 8px; font-size: 12px; color: rgba(214,224,240,0.74); font-variant-numeric: tabular-nums; text-shadow: 0 1px 10px rgba(0,0,0,0.6); }
 .gv-close {
   pointer-events: auto; flex: none; display: inline-flex; align-items: center; gap: 10px; padding: 0; background: none; border: 0;
   color: var(--muted); font: 500 12.5px var(--font-body); cursor: pointer; transition: color 0.15s;
 }
-.gv-close i { width: 30px; height: 30px; border: 1px solid rgba(244,241,234,0.22); border-radius: 50%; display: grid; place-items: center; background: rgba(4,6,11,0.35); transition: border-color 0.15s; }
+.gv-close i { width: 30px; height: 30px; border: 1px solid rgba(214,224,240,0.22); border-radius: 50%; display: grid; place-items: center; background: rgba(4,6,11,0.35); transition: border-color 0.15s; }
 .gv-close:hover { color: var(--ink); }
 .gv-close:hover i { border-color: var(--ink); }
 

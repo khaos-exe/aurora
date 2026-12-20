@@ -1,10 +1,5 @@
-/* Moon line in the place spotlight */
-.moonline { display: flex; align-items: flex-start; gap: 14px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 12.5px; line-height: 1.5; }
-.moonline[hidden] { display: none; }
-.moonline .moon-glyph { flex: none; width: 26px; height: 26px; margin-top: 1px; }
-.moonline .moon-dark { fill: rgba(244, 241, 234, 0.06); stroke: rgba(244, 241, 234, 0.22); stroke-width: 1; }
-.moonline .moon-lit { fill: var(--ink); opacity: 0.88; }
-.moonline strong { display: block; color: var(--ink); font-weight: 500; }
-.moonline span { display: block; }
-.moonline .moon-warn { margin-top: 4px; color: var(--ink); }
-.moonline .moon-warn[hidden] { display: none; }
+/* Moon row in the place facts */
+.moonline { position: relative; padding-right: 34px; }
+.moonline .moon-glyph { position: absolute; right: 0; top: 1px; width: 22px; height: 22px; }
+.moonline .moon-dark { fill: rgba(214, 224, 240, 0.06); stroke: rgba(214, 224, 240, 0.24); stroke-width: 1; }
+.moonline .moon-lit { fill: var(--ink); opacity: 0.9; }
