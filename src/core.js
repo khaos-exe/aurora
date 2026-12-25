@@ -4,6 +4,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { createPacer } from './pace.js';
 import landRaw from './data/land.json';
 import popularRaw from './data/popular.json';
 
@@ -261,7 +263,7 @@ const auroraTex = new THREE.DataTexture(gridPixels, GRID_W, GRID_H, THREE.RGBAFo
 auroraTex.magFilter = auroraTex.minFilter = THREE.LinearFilter;
 auroraTex.wrapS = THREE.RepeatWrapping;
 auroraTex.needsUpdate = true;
-const auroraUniforms = { data: { value: auroraTex }, time: { value: 0 } };
+const auroraUniforms = { data: { value: auroraTex }, time: { value: 0 }, fine: { value: 5.5 } };
 // A phone's globe is half the size on screen, so it needs fewer shells for the same smooth look.
 const AURORA_LAYERS = SMALL ? 8 : 14;
 // The shells are two caps, not whole spheres, and reach only as far from the poles as the forecast does
@@ -274,6 +276,14 @@ const auroraCap = (south, span) => {
 };
 let auroraCaps = [auroraCap(false, 15 * DEG), auroraCap(true, 15 * DEG)], capReach = 15;
 const auroraShells = [];
+// On a device that cannot keep up, the shells move out of the main scene and are drawn apart from the rest
+// (see AuroraPass). A copy of the globe that writes depth only is in there, so the far side stays hidden.
+const auroraScene = new THREE.Scene();
+{
+  const hide = new THREE.Mesh(earth.geometry, new THREE.MeshBasicMaterial({ colorWrite: false }));
+  hide.renderOrder = -1;
+  auroraScene.add(hide);
+}
 function fitAuroraCaps(reach) {
   // reach: how many degrees from a pole the light gets. Two more for the soft edge, then rounded up to a step of five.
   const span = Math.max(15, Math.min(90, Math.ceil((reach + 2) / 5) * 5));
@@ -290,7 +300,7 @@ for (let i = 0; i < AURORA_LAYERS; i++) {
     uniforms: { ...auroraUniforms, h: { value: h }, gain: { value: 0.36 * 14 / AURORA_LAYERS } },
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-    fragmentShader: `uniform sampler2D data; uniform float time, h, gain; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D data; uniform float time, h, gain, fine; varying vec2 vUv;
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -300,8 +310,8 @@ for (let i = 0; i < AURORA_LAYERS; i++) {
         float p = texture2D(data, uv).r * 2.55;           // 0..1 probability
         float base = smoothstep(0.012, 0.26, p);
         if (base <= 0.0) discard;
-        // rays: fine structure that drifts along the oval
-        float rays = 0.62 * noise(vec2(lon * 1.5 + time * 0.22, lat * 0.3 - time * 0.04)) + 0.38 * noise(vec2(lon * 5.5 - time * 0.45, lat * 0.8));
+        // rays: fine structure that drifts along the oval. fine sets how narrow the narrowest rays are.
+        float rays = 0.62 * noise(vec2(lon * 1.5 + time * 0.22, lat * 0.3 - time * 0.04)) + 0.38 * noise(vec2(lon * fine - time * 0.45, lat * 0.8));
         float reach = 0.22 + 0.78 * rays * (0.45 + 0.55 * base);      // how high this ray climbs
         float body = base * (1.0 - smoothstep(reach * 0.55, reach, h));
         float a = body * mix(1.0, 0.3, h) * (0.45 + 0.9 * rays) * gain;
@@ -376,28 +386,85 @@ let flyTarget = null;
 function flyTo(lat, lon) { flyTarget = toVec(lat, lon).normalize(); }
 controls.addEventListener('start', () => { flyTarget = null; });
 
+// The aurora is soft light and the costliest thing to draw. This pass is the first saving on a device that
+// cannot keep up: it takes the shells into a buffer at half the picture's resolution (a quarter of the pixels)
+// and adds that on top of the rest. While it is off the shells are part of the main scene, at full detail.
+class AuroraPass extends Pass {
+  constructor() {
+    super();
+    this.enabled = false;
+    this.needsSwap = false;
+    this.w = this.h = 1;
+    this.target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    this.quad = new FullScreenQuad(new THREE.ShaderMaterial({
+      uniforms: { map: { value: this.target.texture } },
+      depthTest: false, depthWrite: false, transparent: true,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `uniform sampler2D map; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(map, vUv).rgb, 0.0); }`,
+    }));
+    this.black = new THREE.Color(0x000000); this.keep = new THREE.Color();
+  }
+  use(on) {
+    this.enabled = on;
+    for (const shell of auroraShells) (on ? auroraScene : scene).add(shell);
+    auroraUniforms.fine.value = on ? 2.75 : 5.5;      // rays twice as wide, so half the pixels still resolve them
+    this.setSize(this.w, this.h);
+  }
+  setSize(w, h) {
+    this.w = w; this.h = h;
+    const k = this.enabled ? 0.5 : 0;      // no buffer to speak of while it is off
+    this.target.setSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    const auto = renderer.autoClear, alpha = renderer.getClearAlpha();
+    renderer.getClearColor(this.keep);
+    renderer.autoClear = false;
+    renderer.setClearColor(this.black, 0);
+    renderer.setRenderTarget(this.target);
+    renderer.clear();
+    renderer.render(auroraScene, camera);
+    renderer.setClearColor(this.keep, alpha);
+    renderer.setRenderTarget(readBuffer);
+    this.quad.render(renderer);
+    renderer.autoClear = auto;
+  }
+}
+
 // Soft glow on the brightest light (aurora, city lights, sun glint)
-let composer = null;
+let composer = null, auroraPass = null, outputPass = null;
 try {
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(auroraPass = new AuroraPass());
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.55, 0.7, 0.82));
-  composer.addPass(new OutputPass());
-} catch (e) { composer = null; }
+  composer.addPass(outputPass = new OutputPass());
+  outputPass.needsSwap = false;      // no pass swaps the buffers now, so the finished picture stays in readBuffer
+} catch (e) { composer = auroraPass = outputPass = null; }
+// Puts the picture that is already finished on the screen once more, which costs next to nothing (see pace.js).
+function showAgain() { if (outputPass) outputPass.render(renderer, composer.writeBuffer, composer.readBuffer); }
 const phone = () => window.innerWidth < 1000;
 const PEEK = 176;        // how much of the sheet shows under the globe on phones
 const TIMEBAR = 98;      // height of the time bar on phones
 let heroH = 0, lastW = 0, lastH = 0, homeDist = 3.3;
 
-// Drawing resolution. It starts sharp and steps down if this device cannot keep up (see the frame loop).
-const SHARP = Math.min(window.devicePixelRatio || 1, 1.5), QUALITY = [1, 0.82, 0.67];
-let quality = 0;
+// Drawing resolution. A sharp screen gets up to one and a half pixels per point, but a large window is held to
+// about 2.6 million pixels in all: past that the cost keeps growing and the eye gains little.
+// If this device cannot keep up, quality steps down (see the frame loop). Each step is [resolution, aurora drawn
+// apart at half resolution]: the aurora goes first, since that saves the most for the least visible change.
+const SHARP = Math.min(window.devicePixelRatio || 1, 1.5), PIXELS = 2.6e6;
+const QUALITY = [[1, false], [1, true], [0.82, true], [0.67, true]];
+let quality = 0, finished = false;      // finished: the buffers hold a whole picture at the current size
 function applyQuality() {
-  const ratio = Math.max(0.75, SHARP * QUALITY[quality]);
+  const [scale, apart] = QUALITY[quality];
+  const fit = Math.max(1, Math.sqrt(PIXELS / Math.max(1, lastW * lastH)));
+  const ratio = Math.max(0.75, Math.min(SHARP, fit) * scale);
+  if (auroraPass && auroraPass.enabled !== apart) auroraPass.use(apart);
   renderer.setPixelRatio(ratio);
   renderer.setSize(lastW, lastH, false);
   if (composer) { composer.setPixelRatio(ratio); composer.setSize(lastW, lastH); }
   starPx.value = ratio * 1.33;
+  finished = false;
 }
 
 // The part of the window the globe itself may fill: beside the sheet and above the time bar on wide screens,
@@ -974,21 +1041,11 @@ const t0 = performance.now(); let lastFrame = 0;
 // and none while the sheet or the ground view covers it.
 let lastDraw = 0, scrolling = 0, skipNext = false;
 window.addEventListener('scroll', () => { scrolling = performance.now() + 180; }, { passive: true });
-// If the device cannot hold about 45 pictures a second, draw fewer pixels. A step that buys nothing is undone,
-// since then something other than the pixel count is setting the pace (a battery saver, say).
-const paces = []; let paceBefore = 0, paceFrom = Infinity, paceDone = !!navigator.webdriver;
-function watchPace(dt) {
-  if (paceDone || dt > 0.25 || performance.now() < paceFrom) return;
-  paces.push(dt);
-  if (paces.length < 50) return;
-  const mid = paces.sort((a, b) => a - b)[25];
-  paces.length = 0;
-  if (paceBefore) {
-    if (mid > paceBefore * 0.9) { quality--; paceDone = true; applyQuality(); return; }
-    paceBefore = 0;
-  }
-  if (mid > 0.0225 && quality < QUALITY.length - 1) { paceBefore = mid; quality++; applyQuality(); }
-}
+// If the device cannot hold about 45 pictures a second, quality steps down (see pace.js and QUALITY). It starts
+// a few seconds after the first data arrives, once loading has settled.
+const pacer = createPacer(QUALITY.length, n => { quality = n; applyQuality(); });
+if (navigator.webdriver) pacer.stop();
+let paceFrom = Infinity;
 function frame() {
   const nowMs = performance.now();
   if (nowMs - lastDraw < 10) return;
@@ -999,9 +1056,11 @@ function frame() {
   const ground = !!(SHARED.ground && SHARED.ground.isOpen());
   const seconds = (nowMs - t0) / 1000;
   fire('frame', seconds, seconds - lastFrame); lastFrame = seconds;
-  if (covered && !ground) { paces.length = 0; return; }
-  if (small && nowMs < scrolling) { paces.length = 0; skipNext = !skipNext; if (skipNext) return; }
-  else if (!ground) watchPace(gap);
+  let hold = false;
+  if (covered && !ground) { pacer.reset(); return; }
+  if (small && nowMs < scrolling) { pacer.reset(); skipNext = !skipNext; if (skipNext) return; }
+  else if (!finished) pacer.reset();      // the size or the quality has just changed
+  else if (!ground && nowMs >= paceFrom) hold = pacer.tick(gap);
   auroraUniforms.time.value = reducedMotion ? 0 : seconds;
   if (flyTarget) {
     const dist = camera.position.length();
@@ -1029,7 +1088,9 @@ function frame() {
     tag.style.transform = 'translate(' + ((p.x * 0.5 + 0.5) * window.innerWidth).toFixed(1) + 'px,' + ((-p.y * 0.5 + 0.5) * window.innerHeight).toFixed(1) + 'px) translateY(-50%)';
   } else tag.hidden = true;
   if (ground) return;
+  if (hold) return showAgain();
   if (composer) composer.render(); else renderer.render(scene, camera);
+  finished = true;
 }
 renderer.setAnimationLoop(frame);
 refresh();
