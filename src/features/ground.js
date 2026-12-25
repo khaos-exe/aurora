@@ -27,7 +27,7 @@ const gvWrap = d => ((d % 360) + 540) % 360 - 180;
 // ---- DOM ----
 const gvBtn = document.createElement('button');
 gvBtn.type = 'button'; gvBtn.className = 'gv-open'; gvBtn.hidden = true;
-gvBtn.innerHTML = '<svg width="18" height="12" viewBox="0 0 18 12" aria-hidden="true"><path d="M1 11h16" stroke="currentColor" stroke-width="1.2"/><path d="M3.5 11a5.5 5.5 0 0 1 11 0" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="1.6 1.8"/></svg>';
+gvBtn.innerHTML = '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 15.5h15" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M5 15.5a5 5 0 0 1 10 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M10 3.2v2.2M4.4 5.9l1.5 1.5M15.6 5.9l-1.5 1.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
 const gvBtnText = document.createElement('span'); gvBtnText.textContent = 'View from the ground';
 gvBtn.append(gvBtnText);
 $('slot-actions').append(gvBtn);
@@ -45,7 +45,7 @@ const gvMeta = document.createElement('div'); gvMeta.className = 'gv-meta';
 gvHeadText.append(gvEyebrow, gvTitle, gvMeta);
 const gvClose = document.createElement('button'); gvClose.type = 'button'; gvClose.className = 'gv-close';
 gvClose.setAttribute('aria-label', 'Close the view from the ground');
-gvClose.innerHTML = '<span>Close</span><i aria-hidden="true"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 1l8 8M9 1l-8 8" stroke="currentColor" stroke-width="1.3"/></svg></i>';
+gvClose.innerHTML = '<span>Close</span><i aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></i>';
 gvHead.append(gvHeadText, gvClose);
 const gvFoot = document.createElement('div'); gvFoot.className = 'gv-foot';
 const gvSummary = document.createElement('p'); gvSummary.className = 'gv-summary'; gvSummary.setAttribute('aria-live', 'polite');
@@ -449,7 +449,7 @@ function gvOpen() {
   GV.open = true;
   gvRoot.hidden = false;
   document.body.classList.add('gv-on');
-  for (const el of [document.querySelector('.rail'), document.querySelector('.dock'), canvas]) if (el) el.inert = true;
+  for (const el of [...document.querySelectorAll('.sheet, .top, .timebar, .tools'), canvas]) if (el) el.inert = true;
   gvTitle.textContent = selected.name;
   GV.az = gvPoleBearing(selected.lat, selected.lon); GV.elOff = 0;
   gvCloud(selected.lat, selected.lon, viewTime());
@@ -462,7 +462,7 @@ function gvHide() {
   GV.open = false;
   gvRoot.hidden = true;
   document.body.classList.remove('gv-on');
-  for (const el of [document.querySelector('.rail'), document.querySelector('.dock'), canvas]) if (el) el.inert = false;
+  for (const el of [...document.querySelectorAll('.sheet, .top, .timebar, .tools'), canvas]) if (el) el.inert = false;
   if (GV.returnFocus && GV.returnFocus.focus) GV.returnFocus.focus({ preventScroll: true }); else gvBtn.focus();
 }
 gvBtn.addEventListener('click', gvOpen);

@@ -1,5 +1,4 @@
-/* Moon row in the place facts */
-.moonline { position: relative; padding-right: 34px; }
-.moonline .moon-glyph { position: absolute; right: 0; top: 1px; width: 22px; height: 22px; }
-.moonline .moon-dark { fill: rgba(214, 224, 240, 0.06); stroke: rgba(214, 224, 240, 0.24); stroke-width: 1; }
-.moonline .moon-lit { fill: var(--ink); opacity: 0.9; }
+/* Moon row on the sheet: the icon is tonight's phase */
+.moon-glyph { flex: none; width: 20px; height: 20px; }
+.moon-dark { fill: rgba(255, 255, 255, 0.05); stroke: var(--ink-3); stroke-width: 1.6; }
+.moon-lit { fill: var(--ink-2); }

@@ -2,69 +2,88 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Northern lights watch</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">
+<meta name="description" content="A live 3D globe of the aurora forecast. Pick a place and see whether the northern lights are visible tonight and on the coming nights.">
+<meta name="theme-color" content="#05070b">
+<meta property="og:title" content="Northern lights watch">
+<meta property="og:description" content="A live 3D globe of the aurora forecast. Pick a place and see whether the lights are visible tonight.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://khaos-exe.github.io/aurora/">
+<meta property="og:image" content="https://khaos-exe.github.io/aurora/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://services.swpc.noaa.gov" crossorigin>
+<link rel="preload" href="/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 </head>
 <body>
 <canvas id="scene" aria-label="3D globe showing where the aurora is forecast right now"></canvas>
 
-<div class="vignette"></div>
+<header class="top">
+  <div class="brand">
+    <svg class="mark" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="8" fill="none" stroke="currentColor" stroke-width="1.6"/><ellipse cx="12" cy="8.6" rx="6.6" ry="2.5" fill="none" stroke="#5df2a6" stroke-width="1.9"/></svg>
+    <span>Northern lights watch</span>
+  </div>
+  <button class="status" id="statusBtn" type="button"><span class="dot" id="statusDot"></span><span id="statusText">Connecting</span></button>
+</header>
 
-<aside class="rail">
-  <header class="brand">
-    <div class="wordmark">Northern lights watch</div>
-    <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Contacting NOAA…</span></div>
-  </header>
+<main class="sheet" id="sheet">
+<div class="sheet-in">
+  <span class="grab" aria-hidden="true"></span>
 
   <section class="spot">
     <div class="place-wrap">
       <button class="place-btn" id="placeBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="picker" aria-label="Choose another place">
-        <span class="place-name" id="placeName">Finding a place…</span>
-        <span class="chev" aria-hidden="true"><svg width="12" height="8" viewBox="0 0 12 8"><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></span>
+        <span class="place-name" id="placeName">Finding a place</span>
+        <span class="chev" aria-hidden="true"><svg width="12" height="8" viewBox="0 0 12 8"><path d="M1.5 1.5 6 6l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
       </button>
       <div class="picker" id="picker" hidden>
         <div class="search">
-          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M9.5 9.5L13 13" stroke="currentColor" stroke-width="1.3"/></svg>
-          <input id="placeSearch" type="text" placeholder="Search any city" autocomplete="off" spellcheck="false" aria-label="Search any city">
+          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="8" cy="8" r="5.25" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m12 12 3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <input id="placeSearch" type="text" inputmode="search" enterkeyhint="search" placeholder="Search any city" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Search any city">
+          <button class="picker-close" id="pickerClose" type="button">Cancel</button>
         </div>
-        <div class="picker-label" id="pickerLabel">Popular spots</div>
+        <div class="picker-label" id="pickerLabel">Popular aurora spots</div>
         <ul id="placeList" role="listbox" aria-label="Places"></ul>
       </div>
     </div>
-    <div class="place-meta"><span id="placeCountry"></span><span class="coords" id="placeCoords"></span></div>
+    <p class="place-meta"><span id="placeCountry"></span><span class="coords" id="placeCoords"></span></p>
 
-    <p class="verdict"><strong id="nowHead">Waiting for the forecast…</strong><span id="nowText"></span></p>
+    <p class="verdict"><strong id="nowHead">Waiting for the forecast</strong><span id="nowText"></span></p>
+
+    <div class="chance">
+      <div class="chance-head"><span>Chance overhead</span><b id="nowPct">–</b></div>
+      <div class="meter" aria-hidden="true"><i id="nowFill"></i></div>
+    </div>
 
     <dl class="facts">
-      <div class="fact"><dt>Aurora</dt><dd><b><span id="nowPct">–</span> chance overhead</b><i class="meter" aria-hidden="true"><i id="nowFill"></i></i></dd></div>
-      <div class="fact"><dt>Sky</dt><dd><b id="skyHead">–</b><span id="skyText"></span></dd></div>
+      <div class="fact" id="skyRow">
+        <dt><svg class="ic" id="skyIcon" viewBox="0 0 20 20" aria-hidden="true"></svg>Sky</dt>
+        <dd><b id="skyHead">–</b></dd>
+        <dd class="fact-note" id="skyText"></dd>
+      </div>
       <div id="slot-spot"></div>
     </dl>
     <div id="slot-actions"></div>
   </section>
 
-  <section>
+  <section class="nights">
     <h2>Coming nights <span id="tzNote"></span></h2>
-    <ol class="windows" id="windows"><li class="note">Waiting for the forecast…</li></ol>
+    <ol class="windows" id="windows"><li class="note">Waiting for the forecast</li></ol>
     <p class="note" id="aheadNote" hidden></p>
   </section>
 
-  <section>
+  <section class="space">
     <h2>Space weather</h2>
     <div class="kp">
-      <div class="kp-value" id="kpValue">–</div>
-      <div><div class="kp-label" id="kpLabel">Waiting for data</div><div class="kp-sub" id="kpSub">Kp index, from 0 (calm) to 9 (extreme storm)</div></div>
+      <b class="kp-value" id="kpValue">–</b>
+      <div><div class="kp-label" id="kpLabel">Waiting for data</div><div class="kp-sub" id="kpSub">Kp index, from 0 (calm) to 9 (extreme)</div></div>
     </div>
-    <div class="scale" aria-hidden="true"><i id="kpFill"></i></div>
-    <div class="ticks" aria-hidden="true"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></div>
-    <div hidden><div id="kpBars"></div><span id="kpFrom"></span><span id="kpTo"></span></div>
+    <div class="kp-scale" id="kpScale" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <dl class="wind">
-      <div><dt>Solar wind</dt><dd><b id="swSpeed">–</b>km/s</dd></div>
-      <div><dt>Bz</dt><dd><b id="swBz">–</b>nT</dd></div>
-      <div><dt>Field</dt><dd><b id="swBt">–</b>nT</dd></div>
+      <div><dt>Solar wind</dt><dd><b id="swSpeed">–</b> km/s</dd></div>
+      <div><dt>Bz</dt><dd><b id="swBz">–</b> nT</dd></div>
+      <div><dt>Field</dt><dd><b id="swBt">–</b> nT</dd></div>
     </dl>
     <p class="note" id="swNote" hidden></p>
     <div id="slot-conditions"></div>
@@ -73,28 +92,23 @@
   <details class="about">
     <summary>About the data</summary>
     <p>The glow on the globe is NOAA's aurora forecast: green through yellow to pink marks a rising chance of aurora overhead. It comes from <a href="https://www.swpc.noaa.gov/products/aurora-30-minute-forecast" target="_blank" rel="noopener">NOAA SWPC</a>, <span id="dataNote">looks 30 to 90 minutes ahead and reloads every 5 minutes.</span></p>
-    <p>Coming nights combine NOAA's Kp forecast with how far a place sits from the magnetic pole and when its sky is dark. Cloud cover is a weather forecast from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. Moon times are computed from its orbit.</p>
-    <p>Click the globe to drop a pin anywhere. Earth imagery is NASA Blue Marble.</p>
+    <p>Coming nights combine NOAA's Kp forecast with how far a place sits from the magnetic pole and when its sky is dark. Cloud cover is a weather forecast from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a><span id="cloudNote"></span>, drawn on the globe from a coarse grid. Moon times are computed from its orbit.</p>
+    <p>Tap or click the globe to drop a pin anywhere. Earth imagery is NASA Blue Marble.</p>
   </details>
-</aside>
-
-<div class="key" aria-hidden="true"><span>Chance of aurora overhead</span><i></i><div><span>0%</span><span>50</span><span>100%</span></div></div>
-
-
-<div class="dock">
-<div class="glance" id="glance"><button type="button" id="glBtn" aria-label="Change place"><b id="glPlace"></b><svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span><i id="glPct">–</i> chance now</span><span>Kp <i id="glKp">–</i></span></div>
-<div id="slot-bottom"></div>
-<nav class="controls" id="controls" aria-label="Globe controls">
-  <button class="btn" id="btnNorth" type="button">North pole</button>
-  <button class="btn" id="btnSouth" type="button">South pole</button>
-  <button class="btn" id="btnSpin" type="button" aria-pressed="true">Spin</button>
-  <button class="btn" id="btnRefresh" type="button">Refresh</button>
-</nav>
 </div>
+</main>
+
+<div class="timebar" id="slot-bottom"></div>
+
+<nav class="tools" id="controls" aria-label="Globe controls">
+  <button class="tool" id="btnNorth" type="button" aria-label="Fly to the north pole" data-tip="North pole">N</button>
+  <button class="tool" id="btnSouth" type="button" aria-label="Fly to the south pole" data-tip="South pole">S</button>
+  <button class="tool" id="btnSpin" type="button" aria-pressed="true" aria-label="Spin the globe" data-tip="Spin"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.9-4.47" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M14.6 2.4v3.4h-3.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+</nav>
 
 <div id="slot-overlay"></div>
 
-<div class="tag" id="tag" hidden><b id="tagName"></b><span id="tagCoords"></span></div>
+<div class="tag" id="tag" hidden><b id="tagName"></b></div>
 
 <script type="module" src="/src/main.js"></script>
 </body>

@@ -260,10 +260,9 @@ HOOKS.frame.push(() => {
 // ---- the moon line in the place spotlight ----
 const SVGNS = 'http://www.w3.org/2000/svg';
 const moonEl = document.createElement('div');
-moonEl.className = 'fact';
+moonEl.className = 'fact fact-moon';
 moonEl.hidden = true;
-const moonKey = document.createElement('dt'); moonKey.textContent = 'Moon';
-const moonVal = document.createElement('dd'); moonVal.className = 'moonline';
+const moonKey = document.createElement('dt');
 const glyph = document.createElementNS(SVGNS, 'svg');
 glyph.setAttribute('class', 'moon-glyph'); glyph.setAttribute('viewBox', '-16 -16 32 32'); glyph.setAttribute('aria-hidden', 'true');
 const glyphDisc = document.createElementNS(SVGNS, 'circle');
@@ -271,12 +270,12 @@ glyphDisc.setAttribute('r', '14'); glyphDisc.setAttribute('class', 'moon-dark');
 const glyphLit = document.createElementNS(SVGNS, 'path');
 glyphLit.setAttribute('class', 'moon-lit');
 glyph.append(glyphDisc, glyphLit);
+moonKey.append(glyph, 'Moon');
+const moonVal = document.createElement('dd');
 const moonHead = document.createElement('b');
-const moonTimes = document.createElement('span');
-const moonWarn = document.createElement('span');
-moonWarn.className = 'warn';
-moonVal.append(glyph, moonHead, moonTimes, moonWarn);
-moonEl.append(moonKey, moonVal);
+moonVal.append(moonHead);
+const moonNote = document.createElement('dd'); moonNote.className = 'fact-note';
+moonEl.append(moonKey, moonVal, moonNote);
 $('slot-spot').append(moonEl);
 
 function drawGlyph(illum, angle) {
@@ -315,10 +314,11 @@ function renderMoon() {
   const ph = moonPhase(n.dark ? Math.max(now, n.mid) : now);
   const pct = Math.round(ph.illum * 100);
   drawGlyph(ph.illum, limbAngle(lat, lon, now));
-  moonHead.textContent = ph.name + ', ' + pct + '% lit';
-  moonTimes.textContent = (n.dark ? '' : 'No dark hours here now. ') + upText(n, fmt, now);
-  moonWarn.textContent = warnText(n, ph.illum, fmt);
-  moonWarn.hidden = !moonWarn.textContent;
+  moonHead.textContent = pct + '% lit';
+  moonEl.title = ph.name;
+  const warn = warnText(n, ph.illum, fmt);
+  moonNote.textContent = warn || (n.dark ? '' : 'No dark hours here now. ') + upText(n, fmt, now);
+  moonEl.classList.toggle('warn', !!warn);
   moonEl.hidden = false;
 }
 
@@ -332,11 +332,11 @@ HOOKS.windowNote.push((w, place) => {
   let up = 0, total = 0;
   for (let t = w.start; t <= w.end; t += step) { total++; if (moon(t) >= 0) up++; }
   const illum = astro((w.start + w.end) / 2).illum, pct = Math.round(illum * 100), frac = up / total;
-  if (illum < 0.1) return 'Dark of the moon';
+  if (illum < 0.1) return { text: 'no moon', weight: 0.6 };
   if (illum < 0.5) return null;
-  if (frac === 0) return 'Moon below the horizon';
-  if (frac >= 0.7) return 'Moon ' + pct + '% lit and up';
+  if (frac === 0) return { text: 'moon stays down', weight: 0.6 };
+  if (frac >= 0.7) return { text: 'bright moon, ' + pct + '% lit', weight: 2 };
   const c = crossings(moon, w.start, w.end)[0];
-  if (!c) return 'Moon ' + pct + '% lit and up for part of it';
-  return 'Moon ' + pct + '% lit, ' + (c.up ? 'rises ' : 'sets ') + zoned(place.tz).time.format(c.t);
+  if (!c) return { text: 'bright moon for part of it', weight: 1.5 };
+  return { text: 'bright moon ' + (c.up ? 'from ' : 'until ') + zoned(place.tz).time.format(c.t), weight: 1.5 };
 });

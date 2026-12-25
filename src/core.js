@@ -22,17 +22,22 @@ const REFRESH_MS = 5 * 60 * 1000;
 const RETRY_MS = 60 * 1000;
 
 // City lists: [name, region, lat, lon, time zone index, popular aurora spot]. The popular spots come with the page;
-// the full list of cities for the search follows a moment later.
+// the full list of cities for the search is fetched once the globe is up, or sooner if the search is opened.
 const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ø/g, 'o').toLowerCase();
 const toCities = raw => raw.c.map(a => ({ name: a[0], country: a[1], lat: a[2], lon: a[3], tz: raw.tz[a[4]], popular: !!a[5], key: fold(a[0] + ', ' + a[1]) }));
 const CITIES = toCities(popularRaw);
 const POPULAR = CITIES.slice();
-import('./data/cities.json').then(m => {
-  for (const c of toCities(m.default)) CITIES.push(c);
-  // A pin dropped before the list arrived was named from the popular spots only: name it again.
-  if (selected && selected.kind === 'pin') choose(placeFromPin(selected.lat, selected.lon));
-  if (!$('picker').hidden) renderPicker();
-}).catch(() => {});
+let citiesAsked = false;
+function loadCities() {
+  if (citiesAsked) return;
+  citiesAsked = true;
+  import('./data/cities.json').then(m => {
+    for (const c of toCities(m.default)) CITIES.push(c);
+    // A pin dropped before the list arrived was named from the popular spots only: name it again.
+    if (selected && selected.kind === 'pin') choose(placeFromPin(selected.lat, selected.lon));
+    if (!$('picker').hidden) renderPicker();
+  }).catch(() => { citiesAsked = false; });
+}
 
 const $ = id => document.getElementById(id);
 
@@ -93,9 +98,13 @@ function subsolar(date) {
 
 // ---------- Scene ----------
 const canvas = $('scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-renderer.setClearColor(0x04060b);
+// The picture is drawn through the glow pass below, so the canvas itself needs no smoothing of its own.
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+renderer.setClearColor(0x05070b);
+const SMALL = Math.min(window.innerWidth, window.innerHeight) < 600;      // a phone, either way up
+// How hard the map photographs are sharpened where the globe curves away. The most a graphics chip offers
+// is usually 16, which costs far more than it shows under the glow at the edge of the globe.
+const SHARPEN = Math.min(SMALL ? 2 : 4, renderer.capabilities.getMaxAnisotropy());
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
 const controls = new OrbitControls(camera, canvas);
@@ -110,6 +119,7 @@ controls.autoRotate = !reducedMotion;
 $('btnSpin').setAttribute('aria-pressed', String(controls.autoRotate));
 
 const sunDir = new THREE.Vector3(1, 0, 0);
+const starPx = { value: 2 };
 
 // Earth surface: drawn from coastline data so the page needs no image files.
 function decodeTopology(topo) {
@@ -134,7 +144,7 @@ function decodeTopology(topo) {
   return polys;
 }
 function drawEarth() {
-  const W = 4096, H = 2048;
+  const W = 2048, H = 1024;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d');
@@ -142,7 +152,7 @@ function drawEarth() {
   ocean.addColorStop(0, '#0d1b33'); ocean.addColorStop(0.5, '#0a1730'); ocean.addColorStop(1, '#0d1b33');
   g.fillStyle = ocean; g.fillRect(0, 0, W, H);
   // graticule every 30°
-  g.strokeStyle = 'rgba(140,170,230,0.09)'; g.lineWidth = 2;
+  g.strokeStyle = 'rgba(140,170,230,0.09)'; g.lineWidth = 1;
   for (let lon = -180; lon <= 180; lon += 30) { const x = (lon + 180) / 360 * W; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
   for (let lat = -60; lat <= 60; lat += 30) { const y = (90 - lat) / 180 * H; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
   const polys = decodeTopology(landRaw);
@@ -166,10 +176,10 @@ function drawEarth() {
     }
   }
   g.fillStyle = '#22344d'; g.fill('evenodd');
-  g.strokeStyle = '#5f83ab'; g.lineWidth = 2.5; g.lineJoin = 'round'; g.stroke();
+  g.strokeStyle = '#5f83ab'; g.lineWidth = 1.25; g.lineJoin = 'round'; g.stroke();
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  tex.anisotropy = SHARPEN;
   return tex;
 }
 // Earth. It starts as the drawn coastline map and cross-fades to satellite imagery
@@ -181,7 +191,7 @@ const earthUniforms = {
 const earth = new THREE.Mesh(
   new THREE.SphereGeometry(1, 160, 80),
   new THREE.ShaderMaterial({
-    uniforms: earthUniforms,
+    uniforms: earthUniforms, extensions: { derivatives: true },
     vertexShader: `varying vec2 vUv; varying vec3 vN;
       void main(){ vUv = uv; vN = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `uniform sampler2D map, dayMap, nightMap, waterMap; uniform float real; uniform vec3 sunDir; varying vec2 vUv; varying vec3 vN;
@@ -190,10 +200,9 @@ const earth = new THREE.Mesh(
         vec3 v = normalize(cameraPosition - n);
         float d = dot(n, sunDir);
         float day = smoothstep(-0.14, 0.22, d);
-        // drawn fallback
-        vec3 base = texture2D(map, vUv).rgb;
-        vec3 drawn = base * mix(0.55, 1.9, day) + vec3(0.03, 0.07, 0.13) * day;
-        vec3 col = drawn;
+        // the drawn map, until the photographs have faded in over it
+        vec3 col = vec3(0.0);
+        if (real < 1.0) col = texture2D(map, vUv).rgb * mix(0.55, 1.9, day) + vec3(0.03, 0.07, 0.13) * day;
         if (real > 0.0) {
           vec3 dayC = texture2D(dayMap, vUv).rgb;
           vec3 nightC = texture2D(nightMap, vUv).rgb;
@@ -204,13 +213,17 @@ const earth = new THREE.Mesh(
           vec3 h = normalize(v + sunDir);
           lit += vec3(1.0, 0.93, 0.8) * pow(max(dot(n, h), 0.0), 420.0) * water * 0.14;
           vec3 dark = dayC * vec3(0.012, 0.02, 0.04) + pow(nightC, vec3(1.9)) * vec3(2.6, 2.1, 1.4);
-          col = mix(drawn, mix(dark, lit, day), real);
+          col = mix(col, mix(dark, lit, day), real);
         }
-        float dusk = exp(-pow((d - 0.03) / 0.055, 2.0));
-        col += vec3(0.2, 0.08, 0.02) * dusk * mix(0.6, 0.0, real);
+        if (real < 1.0) col += vec3(0.2, 0.08, 0.02) * exp(-pow((d - 0.03) / 0.055, 2.0)) * 0.6 * (1.0 - real);
         // air glow toward the limb, stronger on the sunlit side
-        float fres = pow(1.0 - max(dot(n, v), 0.0), 3.2);
+        float facing = dot(n, v);
+        float fres = pow(1.0 - max(facing, 0.0), 3.2);
         col += vec3(0.2, 0.45, 1.0) * fres * (0.12 + 0.7 * smoothstep(-0.45, 0.35, d));
+        // The outermost pixel of the globe is blended into the halo just beyond it, which gives a smooth edge
+        // without the cost of smoothing the whole picture.
+        vec3 beyond = vec3(0.12, 0.33, 1.0) * 0.5 * (0.18 + 0.82 * smoothstep(-0.55, 0.45, d));
+        col = mix(beyond, col, smoothstep(0.0, fwidth(facing) * 1.5, facing));
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -221,10 +234,12 @@ scene.add(earth);
   const loader = new THREE.TextureLoader();
   const load = (url, srgb) => new Promise((ok, fail) => loader.load(url, t => {
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    t.anisotropy = srgb ? SHARPEN : 1;
     ok(t);
   }, undefined, fail));
-  Promise.all([load('img/earth-day.webp', true), load('img/earth-night.webp', true), load('img/earth-water.webp', false)]).then(([day, night, water]) => {
+  // Phones get the photographs at half the size: a quarter of the download and of the graphics memory.
+  const size = SMALL ? '-2k' : '';
+  Promise.all([load('img/earth-day' + size + '.webp', true), load('img/earth-night' + size + '.webp', true), load('img/earth-water.webp', false)]).then(([day, night, water]) => {
     earthUniforms.dayMap.value = day; earthUniforms.nightMap.value = night; earthUniforms.waterMap.value = water;
     const start = performance.now();
     const fade = () => { const k = Math.min(1, (performance.now() - start) / 1400); earthUniforms.real.value = reducedMotion ? 1 : k * k * (3 - 2 * k); if (k < 1) requestAnimationFrame(fade); };
@@ -247,15 +262,35 @@ auroraTex.magFilter = auroraTex.minFilter = THREE.LinearFilter;
 auroraTex.wrapS = THREE.RepeatWrapping;
 auroraTex.needsUpdate = true;
 const auroraUniforms = { data: { value: auroraTex }, time: { value: 0 } };
-const AURORA_LAYERS = 14;
-const auroraGeometry = new THREE.SphereGeometry(1, 200, 100);
+// A phone's globe is half the size on screen, so it needs fewer shells for the same smooth look.
+const AURORA_LAYERS = SMALL ? 8 : 14;
+// The shells are two caps, not whole spheres, and reach only as far from the poles as the forecast does
+// (see fitAuroraCaps): nothing is drawn, or worked out, where there is no light to show.
+const auroraCap = (south, span) => {
+  const g = new THREE.SphereGeometry(1, 96, 24, 0, Math.PI * 2, south ? Math.PI - span : 0, span);
+  const uv = g.attributes.uv;      // back to whole-globe coordinates, which the forecast grid is looked up by
+  for (let i = 0; i < uv.count; i++) uv.setY(i, south ? uv.getY(i) * span / Math.PI : 1 - (1 - uv.getY(i)) * span / Math.PI);
+  return g;
+};
+let auroraCaps = [auroraCap(false, 15 * DEG), auroraCap(true, 15 * DEG)], capReach = 15;
+const auroraShells = [];
+function fitAuroraCaps(reach) {
+  // reach: how many degrees from a pole the light gets. Two more for the soft edge, then rounded up to a step of five.
+  const span = Math.max(15, Math.min(90, Math.ceil((reach + 2) / 5) * 5));
+  if (span === capReach) return;
+  capReach = span;
+  const old = auroraCaps;
+  auroraCaps = [auroraCap(false, span * DEG), auroraCap(true, span * DEG)];
+  auroraShells.forEach((shell, i) => { shell.geometry = auroraCaps[i % 2]; });
+  old.forEach(g => g.dispose());
+}
 for (let i = 0; i < AURORA_LAYERS; i++) {
   const h = i / (AURORA_LAYERS - 1);
-  const shell = new THREE.Mesh(auroraGeometry, new THREE.ShaderMaterial({
-    uniforms: { ...auroraUniforms, h: { value: h } },
+  const material = new THREE.ShaderMaterial({
+    uniforms: { ...auroraUniforms, h: { value: h }, gain: { value: 0.36 * 14 / AURORA_LAYERS } },
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-    fragmentShader: `uniform sampler2D data; uniform float time, h; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D data; uniform float time, h, gain; varying vec2 vUv;
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -269,15 +304,19 @@ for (let i = 0; i < AURORA_LAYERS; i++) {
         float rays = 0.62 * noise(vec2(lon * 1.5 + time * 0.22, lat * 0.3 - time * 0.04)) + 0.38 * noise(vec2(lon * 5.5 - time * 0.45, lat * 0.8));
         float reach = 0.22 + 0.78 * rays * (0.45 + 0.55 * base);      // how high this ray climbs
         float body = base * (1.0 - smoothstep(reach * 0.55, reach, h));
-        float a = body * mix(1.0, 0.3, h) * (0.45 + 0.9 * rays) * 0.36;
+        float a = body * mix(1.0, 0.3, h) * (0.45 + 0.9 * rays) * gain;
         vec3 low = mix(vec3(0.1, 1.0, 0.42), vec3(0.75, 1.0, 0.25), smoothstep(0.3, 0.6, p));
         low = mix(low, vec3(1.0, 0.3, 0.7), smoothstep(0.6, 1.0, p));
         vec3 col = mix(low, vec3(0.42, 0.2, 1.0), smoothstep(0.3, 1.0, h));
         gl_FragColor = vec4(pow(col, vec3(1.7)) * a, a);
       }`,
-  }));
-  shell.scale.setScalar(1.008 + h * 0.07);
-  scene.add(shell);
+  });
+  for (const cap of auroraCaps) {
+    const shell = new THREE.Mesh(cap, material);
+    shell.scale.setScalar(1.008 + h * 0.07);
+    auroraShells.push(shell);
+    scene.add(shell);
+  }
 }
 
 // Atmosphere halo beyond the limb, brighter where the sun lights the air
@@ -312,7 +351,7 @@ scene.add(new THREE.Mesh(
   geo.setAttribute('aSize', new THREE.BufferAttribute(aSize, 1));
   geo.setAttribute('aTint', new THREE.BufferAttribute(aTint, 3));
   scene.add(new THREE.Points(geo, new THREE.ShaderMaterial({
-    uniforms: { px: { value: Math.min(window.devicePixelRatio || 1, 2) } },
+    uniforms: { px: starPx },
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: `attribute float aSize; attribute vec3 aTint; uniform float px; varying vec3 vTint;
       void main(){ vTint = aTint; gl_PointSize = aSize * px; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
@@ -345,43 +384,59 @@ try {
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.55, 0.7, 0.82));
   composer.addPass(new OutputPass());
 } catch (e) { composer = null; }
-const phone = () => window.innerWidth <= 760;
-const DOCK_H = 214;   // room kept under the globe on phones for the readout, the time bar and the buttons
-let heroH = 0, lastW = 0, lastH = 0;
-// How far back the camera sits by default: close on wide screens, and on phones far enough for the whole globe to fit its hero area.
+const phone = () => window.innerWidth < 1000;
+const PEEK = 176;        // how much of the sheet shows under the globe on phones
+const TIMEBAR = 98;      // height of the time bar on phones
+let heroH = 0, lastW = 0, lastH = 0, homeDist = 3.3;
+
+// Drawing resolution. It starts sharp and steps down if this device cannot keep up (see the frame loop).
+const SHARP = Math.min(window.devicePixelRatio || 1, 1.5), QUALITY = [1, 0.82, 0.67];
+let quality = 0;
+function applyQuality() {
+  const ratio = Math.max(0.75, SHARP * QUALITY[quality]);
+  renderer.setPixelRatio(ratio);
+  renderer.setSize(lastW, lastH, false);
+  if (composer) { composer.setPixelRatio(ratio); composer.setSize(lastW, lastH); }
+  starPx.value = ratio * 1.33;
+}
+
+// The part of the window the globe itself may fill: beside the sheet and above the time bar on wide screens,
+// between the top line and the time bar on phones.
+function stageBox() {
+  const w = lastW || window.innerWidth, h = lastH || window.innerHeight;
+  if (phone()) { const top = 52, bottom = heroH - TIMEBAR - 18; return { x: 0, y: top, w, h: Math.max(140, bottom - top) }; }
+  const left = 470;
+  return { x: left, y: 34, w: Math.max(200, w - left - 40), h: Math.max(200, h - 34 - 106) };
+}
+// How far back the camera sits by default, so the whole globe fits that box.
 function homeDistance() {
-  if (!phone()) return 3.3;
-  const d = Math.min(window.innerWidth * 0.94, heroH - DOCK_H - 84);
-  return Math.sqrt(1 + Math.pow(lastH / (d * Math.tan(camera.fov * Math.PI / 360)), 2));
+  const b = stageBox();
+  const d = Math.max(140, phone() ? Math.min(b.w * 0.9, b.h * 0.96) : Math.min(b.w, b.h) * 0.96);
+  return Math.sqrt(1 + Math.pow((lastH || window.innerHeight) / (d * Math.tan(camera.fov * Math.PI / 360)), 2));
 }
 function resize() {
-  const w = window.innerWidth; let h = window.innerHeight;
+  const w = window.innerWidth, h = window.innerHeight;
   // Phone browsers resize when the address bar slides away: keep the scene steady unless the screen really changed.
   if (phone() && w === lastW && Math.abs(h - lastH) < 170) return;
   lastW = w; lastH = h;
-  heroH = phone() ? Math.round(Math.max(Math.min(h - 104, w * 1.9), 420)) : 0;
-  document.documentElement.style.setProperty('--hero', heroH + 'px');
-  document.documentElement.style.setProperty('--scene-h', phone() ? h + 'px' : '100%');
-  renderer.setSize(w, h, false);
-  if (composer) { composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5)); composer.setSize(w, h); }
+  heroH = phone() ? Math.round(Math.max(h - PEEK, 400)) : 0;
+  const root = document.documentElement.style;
+  root.setProperty('--hero', heroH + 'px');
+  root.setProperty('--scene-h', phone() ? h + 'px' : '100%');
+  applyQuality();
   camera.aspect = w / h;
-  // Keep the globe clear of the side panel on wide screens, and centred in the hero area on phones.
-  if (!phone()) camera.setViewOffset(w, h, -Math.min(210, w * 0.15), 0, w, h); else camera.setViewOffset(w, h, 0, h / 2 - (68 + heroH - DOCK_H) / 2, w, h);
+  // Shift the picture so the globe sits in the middle of its box.
+  const b = stageBox();
+  camera.setViewOffset(w, h, w / 2 - (b.x + b.w / 2), h / 2 - (b.y + b.h / 2), w, h);
   camera.updateProjectionMatrix();
-  controls.maxDistance = Math.max(7, homeDistance() * 1.25);
+  // A camera resting at its default distance stays at the default for the new shape of the window.
+  const before = homeDist;
+  homeDist = homeDistance();
+  if (Math.abs(camera.position.length() - before) < before * 0.03) camera.position.setLength(homeDist);
+  controls.maxDistance = Math.max(7, homeDist * 1.25);
 }
 window.addEventListener('resize', resize);
 resize();
-document.getElementById('glBtn').addEventListener('click', () => {
-  const b = document.getElementById('placeBtn');
-  b.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
-  if (b.getAttribute('aria-expanded') !== 'true') b.click();
-});
-// The one-line readout under the globe on phones mirrors the figures in the page below.
-for (const [from, to] of [['placeName', 'glPlace'], ['nowPct', 'glPct'], ['kpValue', 'glKp']]) {
-  const a = document.getElementById(from), b = document.getElementById(to), copy = () => { b.textContent = a.textContent; };
-  new MutationObserver(copy).observe(a, { childList: true, characterData: true, subtree: true }); copy();
-}
 
 // ---------- Readouts ----------
 function sampleGrid(lat, lon) {
@@ -410,8 +465,21 @@ function verdict(pct, sky, cloud) {
   if (pct >= 5) return ['A faint chance right now', 'Look low toward the pole for a glow.' + dim];
   return ['Quiet right now', 'If the oval is nearby you may still see a glow low on the horizon.' + dim];
 }
-const SKY_TEXT = { dark: ['Dark', 'Good for viewing'], twilight: ['Twilight', 'Too bright for faint aurora'], day: ['Daylight', 'Too bright to see aurora'] };
-const fmtCoords = (lat, lon) => Math.abs(lat).toFixed(2) + '° ' + (lat >= 0 ? 'N' : 'S') + '   ' + Math.abs(lon).toFixed(2) + '° ' + (lon >= 0 ? 'E' : 'W');
+const SKY_TEXT = { dark: ['Dark', ''], twilight: ['Twilight', 'Too bright for faint aurora'], day: ['Daylight', 'Too bright to see aurora'] };
+const SKY_ICON = {
+  dark: '<path d="M8.5 3.5c.45 2.9 1.6 4.05 4.5 4.5-2.9.45-4.05 1.6-4.5 4.5-.45-2.9-1.6-4.05-4.5-4.5 2.9-.45 4.05-1.6 4.5-4.5z"/><path d="M14.6 11.6c.25 1.55.85 2.15 2.4 2.4-1.55.25-2.15.85-2.4 2.4-.25-1.55-.85-2.15-2.4-2.4 1.55-.25 2.15-.85 2.4-2.4z"/>',
+  twilight: '<path d="M2.5 14.5h15"/><path d="M6 14.5a4 4 0 0 1 8 0"/><path d="M10 7.2V5.4M4.9 9.4 3.6 8.1M15.1 9.4l1.3-1.3"/>',
+  day: '<circle cx="10" cy="10" r="3.4"/><path d="M10 2.6v1.7M10 15.7v1.7M2.6 10h1.7M15.7 10h1.7M4.8 4.8 6 6M14 14l1.2 1.2M15.2 4.8 14 6M6 14l-1.2 1.2"/>',
+};
+// A chance as a colour, on the same scale as the glow on the globe and the meter on the sheet.
+const CHANCE_STOPS = [[0, 93, 242, 166, 0.22], [34, 93, 242, 166, 1], [62, 212, 245, 94, 1], [100, 255, 114, 198, 1]];
+function chanceColor(pct) {
+  pct = Math.max(0, Math.min(100, pct));
+  let i = 1; while (i < CHANCE_STOPS.length - 1 && pct > CHANCE_STOPS[i][0]) i++;
+  const a = CHANCE_STOPS[i - 1], b = CHANCE_STOPS[i], k = (pct - a[0]) / (b[0] - a[0]), mix = n => a[n] + (b[n] - a[n]) * k;
+  return 'rgba(' + Math.round(mix(1)) + ',' + Math.round(mix(2)) + ',' + Math.round(mix(3)) + ',' + mix(4).toFixed(2) + ')';
+}
+const fmtCoords = (lat, lon) => Math.abs(lat).toFixed(2) + '° ' + (lat >= 0 ? 'N' : 'S') + ', ' + Math.abs(lon).toFixed(2) + '° ' + (lon >= 0 ? 'E' : 'W');
 
 let haveGrid = false;
 function setPin(lat, lon) {
@@ -491,6 +559,7 @@ function predict(lat, lon, now) {
   return out;
 }
 const RATING = ['', 'Possible, low toward the pole', 'Possible overhead', 'Good chance', 'Strong chance'];
+const RATE_SHORT = ['', 'Faint', 'Possible', 'Good', 'Strong'];
 
 // ---------- Place spotlight and picker ----------
 let selected = null;   // { name, country, lat, lon, tz, kind: 'place' | 'pin' }
@@ -530,11 +599,10 @@ function choose(place, fly) {
 function renderSpot() {
   if (!selected) return;
   $('placeName').textContent = selected.name;
-  $('placeName').classList.toggle('long', selected.name.length > 13);
+  $('placeName').classList.toggle('long', selected.name.length > 14);
   $('placeCountry').textContent = selected.country;
   $('placeCoords').textContent = fmtCoords(selected.lat, selected.lon);
   $('tagName').textContent = selected.name;
-  $('tagCoords').textContent = fmtCoords(selected.lat, selected.lon);
 }
 
 // The picker: popular aurora spots ranked by tonight's odds, or a search across every city.
@@ -558,7 +626,7 @@ function renderPicker() {
   }
   pickerActive = Math.min(pickerActive, Math.max(0, pickerRows.length - 1));
   const list = $('placeList');
-  if (!pickerRows.length) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = 'Try another spelling, or click the globe to drop a pin.'; list.replaceChildren(li); return; }
+  if (!pickerRows.length) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = 'Try another spelling, or tap the globe to drop a pin.'; list.replaceChildren(li); return; }
   list.replaceChildren(...pickerRows.map((c, i) => {
     const li = document.createElement('li'); li.setAttribute('role', 'option');
     li.setAttribute('aria-selected', String(!!selected && selected.kind === 'place' && selected.name === c.name && selected.country === c.country));
@@ -567,18 +635,28 @@ function renderPicker() {
     const k = document.createElement('span'); k.className = 'c'; k.textContent = c.country;
     li.append(n, k);
     const o = oddsAt(c);
-    if (o) { const p = document.createElement('span'); p.className = 'p' + (o.pct >= 20 && !o.day ? ' good' : ''); p.textContent = Math.round(o.pct) + '%'; li.append(p); }
+    if (o) { const p = document.createElement('span'); p.className = 'p' + (o.pct >= 20 && !o.day ? ' good' : ''); p.textContent = Math.round(o.pct) + '%'; if (!o.day && o.pct >= 1) p.style.setProperty('--c', chanceColor(o.pct)); li.append(p); }
     li.addEventListener('click', () => choose({ ...c, kind: 'place' }, true));
     li.addEventListener('pointermove', () => { if (pickerActive !== i) { pickerActive = i; list.querySelectorAll('li').forEach((el, j) => el.classList.toggle('active', j === i)); } });
     return li;
   }));
 }
+// On phones the picker takes the whole screen, sized to what the keyboard leaves visible.
+const fitPicker = () => { if (window.visualViewport) $('picker').style.setProperty('--vvh', window.visualViewport.height + 'px'); };
+if (window.visualViewport) window.visualViewport.addEventListener('resize', fitPicker);
 function openPicker() {
+  loadCities();
+  fitPicker();
   $('picker').hidden = false; $('placeBtn').setAttribute('aria-expanded', 'true');
+  document.documentElement.classList.add('picking');
   $('placeSearch').value = ''; pickerActive = 0; renderPicker();
   $('placeSearch').focus({ preventScroll: true });
 }
-function closePicker() { $('picker').hidden = true; $('placeBtn').setAttribute('aria-expanded', 'false'); }
+function closePicker() {
+  $('picker').hidden = true; $('placeBtn').setAttribute('aria-expanded', 'false');
+  document.documentElement.classList.remove('picking');
+}
+$('pickerClose').addEventListener('click', () => { closePicker(); $('placeBtn').focus({ preventScroll: true }); });
 $('placeBtn').addEventListener('click', () => $('picker').hidden ? openPicker() : closePicker());
 $('placeSearch').addEventListener('input', () => { pickerActive = 0; renderPicker(); });
 $('placeSearch').addEventListener('keydown', e => {
@@ -594,8 +672,19 @@ document.addEventListener('pointerdown', e => { if (!$('picker').hidden && !e.ta
 
 function zoned(tz) {
   const make = opts => { try { return new Intl.DateTimeFormat([], { ...opts, timeZone: tz || undefined }); } catch (e) { return new Intl.DateTimeFormat([], opts); } };
-  return { day: make({ weekday: 'short', day: 'numeric', month: 'short' }), time: make({ hour: 'numeric', minute: '2-digit' }) };
+  const wd = make({ weekday: 'short' }), dn = make({ day: 'numeric' }), hm = make({ hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }), time = make({ hour: 'numeric', minute: '2-digit' });
+  return {
+    day: make({ weekday: 'short', day: 'numeric', month: 'short' }), time,
+    short: t => wd.format(t) + ' ' + dn.format(t),
+    // a clock time without the empty minutes, where the clock is a 12-hour one: 5 PM, 8:45 AM
+    brief: t => { const s = time.format(t); return /m\b/i.test(s) ? s.replace(':00', '') : s; },
+    // hours since local midnight, as a number
+    clock: t => { const p = hm.formatToParts(t), get = k => +p.find(x => x.type === k).value; return (get('hour') % 24) + get('minute') / 60; },
+  };
 }
+// The night bars share one scale: 3 PM on the left to 11 AM the next morning on the right.
+const AXIS_FROM = 15, AXIS_HOURS = 20;
+const hourLabel = h => new Intl.DateTimeFormat([], { hour: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 1, h)));
 function renderPlaces() {
   if (!haveGrid) return;
   if (!selected) {
@@ -608,17 +697,19 @@ function renderPlaces() {
   if (!$('picker').hidden) renderPicker();
   const pct = sampleGrid(selected.lat, selected.lon), sky = skyAt(selected.lat, selected.lon);
   $('nowPct').textContent = Math.round(pct) + '%';
-  $('nowFill').style.width = Math.round(pct) + '%';
+  $('nowFill').style.setProperty('--p', (Math.max(0, Math.min(100, pct)) / 100).toFixed(3));
   const cloudNow = SHARED.clouds ? SHARED.clouds.coverAt(selected.lat, selected.lon, Date.now()) : null;
   const [head, advice] = verdict(pct, sky, cloudNow);
   $('nowHead').textContent = head;
-  $('nowHead').className = pct >= 20 && sky.key !== 'day' && !(cloudNow >= 88) ? 'good' : '';
   $('nowText').textContent = advice;
+  // The sheet takes on a little green when there is aurora to be seen from here.
+  document.documentElement.style.setProperty('--glow', sky.key === 'day' || cloudNow >= 88 ? '0' : Math.min(1, pct / 45).toFixed(2));
   $('skyHead').textContent = SKY_TEXT[sky.key][0];
-  $('skyHead').className = sky.key === 'dark' ? '' : 'warn';
   $('skyText').textContent = SKY_TEXT[sky.key][1];
+  $('skyRow').classList.toggle('warn', sky.key !== 'dark');
+  if ($('skyIcon').dataset.key !== sky.key) { $('skyIcon').dataset.key = sky.key; $('skyIcon').innerHTML = SKY_ICON[sky.key]; }
   const now = Date.now(), f = zoned(selected.tz), r = predict(selected.lat, selected.lon, now);
-  $('tzNote').textContent = selected.tz ? 'local time there' : 'your time';
+  $('tzNote').textContent = selected.tz ? 'Local time there' : 'Your time';
   const ol = $('windows'), ahead = $('aheadNote');
   const message = text => { const li = document.createElement('li'); li.className = 'note'; li.textContent = text; ol.replaceChildren(li); };
   ahead.hidden = true;
@@ -630,31 +721,43 @@ function renderPlaces() {
       ? 'The aurora almost never reaches this far from the magnetic pole. Even the strongest storm on the Kp scale would leave it below the horizon here.'
       : 'No sighting is expected in the next ' + r.horizonDays + ' days. This place needs Kp ' + need + ' or higher, and the forecast peaks at Kp ' + Math.round(r.peakKp) + '.');
   }
-  ol.replaceChildren(...r.list.map(w => {
+  const rows = r.list.map(w => {
     const li = document.createElement('li'); li.className = 'win';
     // The night in progress also has a live reading: let it pull the forecast rating up or down a step.
     let lv = w.lv, liveNote = null;
     if (w.start <= now && w.src !== 'outlook') {
       const cap = pct < 5 ? 2 : pct < 20 ? 3 : 4, floor = pct >= 50 ? 4 : pct >= 20 ? 3 : 0;
-      if (lv > cap) { lv = cap; liveNote = 'Quieter than forecast so far, ' + Math.round(pct) + '% overhead now'; }
-      else if (lv < floor) { lv = floor; liveNote = 'Stronger than forecast, ' + Math.round(pct) + '% overhead now'; }
+      if (lv > cap) { lv = cap; liveNote = 'quieter than forecast so far'; }
+      else if (lv < floor) { lv = floor; liveNote = 'stronger than forecast'; }
     }
-    const day = document.createElement('span'); day.className = 'day'; day.textContent = w.start <= now ? 'Tonight' : f.day.format(w.start);
-    const time = document.createElement('span'); time.className = 'time';
-    time.textContent = w.end - w.start >= 23.5 * 3600000 ? 'Dark all day' : (w.start <= now ? 'Now' : f.time.format(w.start)) + ' to ' + f.time.format(w.end);
-    const rate = document.createElement('span'); rate.className = 'rate';
-    const pips = document.createElement('span'); pips.className = 'pips';
-    for (let i = 1; i <= 4; i++) { const pip = document.createElement('i'); if (i <= lv) pip.className = 'on'; pips.append(pip); }
-    const label = document.createElement('span'); label.textContent = RATING[lv];
-    const kp = document.createElement('span'); kp.className = 'kpn';
-    kp.textContent = 'Kp ' + Math.round(w.kp) + (w.src === 'outlook' ? ', long-range outlook' : '');
-    rate.append(pips, label, kp);
-    li.append(day, time, rate);
-    const notes = HOOKS.windowNote.map(f => { try { return f(w, selected); } catch (e) { return null; } }).filter(Boolean);
-    if (liveNote) notes.unshift(liveNote);
-    for (const note of notes) { const extra = document.createElement('span'); extra.className = 'extra'; extra.textContent = note; li.append(extra); }
+    const allDay = w.end - w.start >= 23.5 * 3600000;
+    const day = document.createElement('b'); day.className = 'day'; day.textContent = w.start <= now ? 'Tonight' : f.short(w.start);
+    // Where this night's dark hours fall on the shared evening-to-morning scale.
+    const bar = document.createElement('span'); bar.className = 'bar'; bar.setAttribute('aria-hidden', 'true');
+    const fill = document.createElement('i'); fill.className = 'l' + lv + (w.src === 'outlook' ? ' far' : '');
+    let a = f.clock(w.start) - AXIS_FROM; if (a < -4) a += 24;
+    const from = allDay ? 0 : Math.max(0, Math.min(1, a / AXIS_HOURS)), to = allDay ? 1 : Math.max(0, Math.min(1, (a + (w.end - w.start) / 3600000) / AXIS_HOURS));
+    fill.style.left = (from * 100).toFixed(1) + '%'; fill.style.right = ((1 - to) * 100).toFixed(1) + '%';
+    bar.append(fill);
+    const rate = document.createElement('span'); rate.className = 'rate'; rate.textContent = RATE_SHORT[lv];
+    // One line under the bar: the hours, then the one thing most worth knowing about that night.
+    const notes = HOOKS.windowNote.map(f => { try { return f(w, selected); } catch (e) { return null; } }).filter(Boolean).map(n => typeof n === 'string' ? { text: n, weight: 1 } : n);
+    if (liveNote) notes.push({ text: liveNote, weight: 4 });
+    notes.sort((x, y) => y.weight - x.weight);
+    const parts = [allDay ? 'Dark all day' : (w.start <= now ? 'Now' : f.brief(w.start)) + ' to ' + f.brief(w.end)];
+    if (lv === 1) parts.push('low toward the pole');
+    if (w.src === 'outlook') parts.push('long-range outlook');
+    if (notes.length && parts.length < 3) parts.push(notes[0].text);
+    const when = document.createElement('span'); when.className = 'when'; when.textContent = parts.join(', ');
+    li.title = RATING[lv] + ', Kp ' + Math.round(w.kp) + ' expected' + notes.slice(1).map(n => '. ' + n.text.charAt(0).toUpperCase() + n.text.slice(1)).join('');
+    li.append(day, bar, rate, when);
     return li;
-  }));
+  });
+  const axis = document.createElement('li'); axis.className = 'axis'; axis.setAttribute('aria-hidden', 'true');
+  const scale = document.createElement('div');
+  for (const h of [18, 0, 6]) { const s = document.createElement('span'); s.style.left = (((h - AXIS_FROM + 24) % 24) / AXIS_HOURS * 100) + '%'; s.textContent = hourLabel(h); scale.append(s); }
+  axis.append(scale);
+  ol.replaceChildren(...rows, axis);
   if (r.best) { ahead.hidden = false; ahead.textContent = 'Strongest night ahead: ' + f.day.format(r.best.start) + ', when Kp ' + Math.round(r.best.kp) + ' is expected (' + RATING[r.best.lv].toLowerCase() + ').'; }
 }
 if (selected) { setPin(selected.lat, selected.lon); renderSpot(); }
@@ -698,14 +801,22 @@ let shownGrid = null;
 function showGrid(arr) {
   shownGrid = arr || null;
   const src = shownGrid || grid;
-  for (let k = 0; k < src.length; k++) { gridPixels[k * 4] = Math.max(0, Math.min(100, src[k])); gridPixels[k * 4 + 3] = 255; }
+  let reach = 0;
+  for (let k = 0; k < src.length; k++) {
+    const v = Math.max(0, Math.min(100, src[k]));
+    gridPixels[k * 4] = v; gridPixels[k * 4 + 3] = 255;
+    if (v >= 2) reach = Math.max(reach, 90 - Math.abs(((k / GRID_W) | 0) - 90));      // below 2% nothing is drawn
+  }
   auroraTex.needsUpdate = true;
+  fitAuroraCaps(reach);
 }
 function applyOvation(json) {
   const coords = json && json.coordinates;
   if (!Array.isArray(coords)) throw new Error('Unexpected aurora forecast format');
   grid.fill(0);
   for (const c of coords) {
+    // NOAA's file carries a stray faint row along the equator. Aurora is never overhead within 20° of it.
+    if (Math.abs(c[1]) < 20) continue;
     const i = ((Math.round(c[0]) % 360) + 360) % 360, j = Math.round(c[1] + 90);
     if (j >= 0 && j < GRID_H) grid[j * GRID_W + i] = c[2] || 0;
   }
@@ -722,23 +833,10 @@ function applyKp(json, nowJson) {
   if (!rows.length && !live.length) throw new Error('No Kp values');
   const last = live.length ? live[live.length - 1] : rows[rows.length - 1];
   $('kpValue').textContent = last.kp.toFixed(1);
-  $('kpValue').style.color = last.kp >= 4 ? 'var(--aurora)' : '';
-  $('kpFill').style.width = Math.max(0, Math.min(100, last.kp / 9 * 100)) + '%';
   $('kpLabel').textContent = KP_LABELS[Math.max(0, Math.min(9, Math.floor(last.kp)))];
   $('kpSub').textContent = last.kp >= 5 ? 'Aurora can spread far from the poles' : last.kp >= 4 ? 'A good night at high latitudes' : 'Aurora stays close to the poles';
-  $('kpFill').classList.toggle('storm', last.kp >= 5);
-  const recent = rows.slice(-16);
-  $('kpBars').replaceChildren(...recent.map(r => {
-    const s = document.createElement('span');
-    s.style.height = Math.max(4, r.kp / 9 * 100) + '%';
-    if (r.kp >= 4) { s.style.background = 'var(--aurora)'; s.style.opacity = 1; }
-    s.title = 'Kp ' + r.kp + (r.t ? ' at ' + r.t.toLocaleString() : '');
-    return s;
-  }));
-  if (!recent.length) return;
-  const hours = recent[0].t ? Math.round((Date.now() - recent[0].t) / 3600000) : null;
-  $('kpFrom').textContent = hours ? 'Past ' + hours + ' hours' : '';
-  $('kpTo').textContent = 'Now';
+  // Nine segments, one per step of the Kp scale; the storm levels (5 and up) fill in violet.
+  [...$('kpScale').children].forEach((seg, i) => seg.style.setProperty('--f', Math.max(0, Math.min(1, last.kp - i)).toFixed(2)));
 }
 function lastRow(json, ...names) {
   const rows = rowsOf(json);
@@ -750,9 +848,8 @@ function applyWind(wind, mag) {
   const bz = mag && lastRow(mag, 'bz_gsm', 'bz'), bt = mag && lastRow(mag, 'bt');
   $('swSpeed').textContent = speed != null ? Math.round(speed) : '–';
   $('swBt').textContent = bt != null ? bt.toFixed(0) : '–';
-  $('swBz').textContent = bz != null ? (bz > 0 ? '+' : '') + bz.toFixed(0) : '–';
-  $('swBz').className = bz != null && bz <= -3 ? 'good' : '';
-  $('swSpeed').className = speed != null && speed >= 500 ? 'good' : '';
+  $('swBz').textContent = bz != null ? (bz > 0 ? '+' : bz < 0 ? '\u2212' : '') + Math.abs(bz).toFixed(0) : '–';
+  $('swNote').hidden = bz == null;
   if (bz != null) $('swNote').textContent = bz <= -3 ? 'Bz is pointing south, which feeds the aurora.' : bz < 0 ? 'Bz is slightly south. Conditions are mildly favourable.' : 'Bz is not pointing south, which holds the aurora back.';
 }
 
@@ -798,34 +895,34 @@ async function refresh() {
     console.warn('Aurora forecast failed', e);
   }
   try { applyKp(kp.status === 'fulfilled' ? kp.value : [], kpNow.status === 'fulfilled' ? kpNow.value : []); }
-  catch (e) { console.warn('Kp failed', e); if ($('kpValue').textContent === '–') $('kpLabel').textContent = 'Kp unavailable right now'; }
+  catch (e) { console.warn('Kp failed', e); if ($('kpValue').textContent === '–') $('kpLabel').textContent = 'Kp is unavailable right now'; }
   try { applyWind(wind.status === 'fulfilled' ? wind.value : null, mag.status === 'fulfilled' ? mag.value : null); }
   catch (e) { console.warn('Solar wind failed', e); }
   loading = false;
   renderStatus();
-  if (haveGrid && !readyFired) { readyFired = true; fire('ready'); fire('place', selected); }
+  if (haveGrid && !readyFired) { readyFired = true; paceFrom = performance.now() + 6000; setTimeout(loadCities, 3000); fire('ready'); fire('place', selected); }
   fire('data');
   timer = setTimeout(refresh, lastError ? RETRY_MS : REFRESH_MS);
   $('dataNote').textContent = snapshotAt ? 'shown here from a saved snapshot, because this hosted page cannot call NOAA itself.' : 'looks 30 to 90 minutes ahead and reloads every 5 minutes.';
 }
+// The pill at the top right says what the globe is showing; its tooltip gives the detail.
 function renderStatus() {
-  const dot = $('statusDot'), text = $('statusText');
-  if (lastError) {
-    dot.className = 'dot error';
-    text.textContent = (loadedAt ? 'Showing the forecast loaded at ' + clock(loadedAt) + '. ' : '') + 'Cannot reach NOAA right now. Check your connection. Trying again every minute.';
-    return;
-  }
+  // "more" is detail that only wide screens have room for.
+  const set = (kind, text, title, more) => {
+    $('statusDot').className = 'dot' + (kind ? ' ' + kind : '');
+    $('statusText').textContent = text;
+    if (more) { const extra = document.createElement('span'); extra.className = 'status-more'; extra.textContent = more; $('statusText').append(extra); }
+    $('statusBtn').title = title;
+  };
+  if (lastError) return set('error', loadedAt ? 'Not updating' : 'No connection', 'Cannot reach NOAA right now. ' + (loadedAt ? 'Showing the forecast loaded at ' + clock(loadedAt) + '. ' : 'Check your connection. ') + 'Trying again every minute.');
   if (!loadedAt) return;
   if (snapshotAt) {
     const h = (Date.now() - snapshotAt) / 3600000;
     const age = h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' days';
-    dot.className = 'dot error';
-    text.textContent = 'Not live. Snapshot from ' + snapshotAt.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ', ' + age + ' old';
-    return;
+    return set('error', 'Saved copy', 'Not live. This is a snapshot from ' + snapshotAt.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.', ', ' + age + ' old');
   }
   const mins = Math.floor((Date.now() - loadedAt) / 60000);
-  dot.className = 'dot live';
-  text.textContent = 'Live, ' + (mins < 1 ? 'updated just now' : 'updated ' + mins + ' min ago');
+  set('live', 'Live', 'Live from NOAA, updated ' + (mins < 1 ? 'just now' : mins + ' min ago') + '. Click to reload.');
 }
 function setViewTime(date) {
   viewOverride = date || null;
@@ -850,7 +947,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && lo
 $('btnNorth').addEventListener('click', () => flyTo(72, tickSun().lon + 180));
 $('btnSouth').addEventListener('click', () => flyTo(-72, tickSun().lon + 180));
 $('btnSpin').addEventListener('click', e => { controls.autoRotate = !controls.autoRotate; e.currentTarget.setAttribute('aria-pressed', String(controls.autoRotate)); });
-$('btnRefresh').addEventListener('click', () => { $('statusText').textContent = 'Reloading from NOAA…'; refresh(); });
+$('statusBtn').addEventListener('click', () => { if (loading) return; $('statusText').textContent = 'Reloading'; refresh(); });
 
 const raycaster = new THREE.Raycaster();
 let down = null;
@@ -860,7 +957,7 @@ canvas.addEventListener('pointerup', e => {
   const r = canvas.getBoundingClientRect();
   raycaster.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
   const hit = raycaster.intersectObject(earth)[0];
-  if (hit) { const { lat, lon } = toLatLon(hit.point); choose(placeFromPin(lat, lon), false); }
+  if (hit) { loadCities(); const { lat, lon } = toLatLon(hit.point); choose(placeFromPin(lat, lon), false); }
 });
 
 
@@ -873,9 +970,38 @@ resize();
   controls.update();
 }
 const t0 = performance.now(); let lastFrame = 0;
+// Keeping the work down: at most 60 pictures a second, half that while the page is being scrolled over the globe,
+// and none while the sheet or the ground view covers it.
+let lastDraw = 0, scrolling = 0, skipNext = false;
+window.addEventListener('scroll', () => { scrolling = performance.now() + 180; }, { passive: true });
+// If the device cannot hold about 45 pictures a second, draw fewer pixels. A step that buys nothing is undone,
+// since then something other than the pixel count is setting the pace (a battery saver, say).
+const paces = []; let paceBefore = 0, paceFrom = Infinity, paceDone = !!navigator.webdriver;
+function watchPace(dt) {
+  if (paceDone || dt > 0.25 || performance.now() < paceFrom) return;
+  paces.push(dt);
+  if (paces.length < 50) return;
+  const mid = paces.sort((a, b) => a - b)[25];
+  paces.length = 0;
+  if (paceBefore) {
+    if (mid > paceBefore * 0.9) { quality--; paceDone = true; applyQuality(); return; }
+    paceBefore = 0;
+  }
+  if (mid > 0.0225 && quality < QUALITY.length - 1) { paceBefore = mid; quality++; applyQuality(); }
+}
 function frame() {
-  const seconds = (performance.now() - t0) / 1000;
+  const nowMs = performance.now();
+  if (nowMs - lastDraw < 10) return;
+  const gap = (nowMs - lastDraw) / 1000;
+  lastDraw = nowMs;
+  const small = phone();
+  const covered = small && window.scrollY >= heroH - 2;
+  const ground = !!(SHARED.ground && SHARED.ground.isOpen());
+  const seconds = (nowMs - t0) / 1000;
   fire('frame', seconds, seconds - lastFrame); lastFrame = seconds;
+  if (covered && !ground) { paces.length = 0; return; }
+  if (small && nowMs < scrolling) { paces.length = 0; skipNext = !skipNext; if (skipNext) return; }
+  else if (!ground) watchPace(gap);
   auroraUniforms.time.value = reducedMotion ? 0 : seconds;
   if (flyTarget) {
     const dist = camera.position.length();
@@ -884,7 +1010,8 @@ function frame() {
     if (angle < 0.004) flyTarget = null;
     else {
       const q = new THREE.Quaternion().setFromUnitVectors(dir, flyTarget);
-      dir.applyQuaternion(new THREE.Quaternion().slerp(q, reducedMotion ? 1 : 0.08));
+      // the same glide whatever the screen's refresh rate
+      dir.applyQuaternion(new THREE.Quaternion().slerp(q, reducedMotion ? 1 : 1 - Math.pow(0.92, Math.min(gap, 0.1) * 60)));
       camera.position.copy(dir.multiplyScalar(dist));
     }
   }
@@ -901,6 +1028,7 @@ function frame() {
     tag.style.opacity = facing > 1 / camera.position.length() + 0.04 ? 1 : 0;
     tag.style.transform = 'translate(' + ((p.x * 0.5 + 0.5) * window.innerWidth).toFixed(1) + 'px,' + ((-p.y * 0.5 + 0.5) * window.innerHeight).toFixed(1) + 'px) translateY(-50%)';
   } else tag.hidden = true;
+  if (ground) return;
   if (composer) composer.render(); else renderer.render(scene, camera);
 }
 renderer.setAnimationLoop(frame);
@@ -909,4 +1037,4 @@ refresh();
 // ---------- For the feature modules ----------
 function set_flyTarget(v) { flyTarget = v; }
 function set_down(v) { down = v; }
-export { $, DEG, HOOKS, MAG_POLE, SHARED, camera, canvas, controls, down, flyTarget, geomagLat, grid, gridPixels, haveGrid, homeDistance, isLive, kpForecast, reducedMotion, renderPlaces, scene, selected, setViewTime, showGrid, shownGrid, snapshotAt, subsolar, sunDir, sunElevation, tickSun, toVec, viewTime, zoned, set_flyTarget, set_down };
+export { $, DEG, HOOKS, MAG_POLE, SHARED, SMALL, camera, canvas, controls, down, flyTarget, geomagLat, grid, gridPixels, haveGrid, homeDistance, isLive, kpForecast, reducedMotion, renderPlaces, renderer, scene, selected, setViewTime, showGrid, shownGrid, snapshotAt, subsolar, sunDir, sunElevation, tickSun, toVec, viewTime, zoned, set_flyTarget, set_down };

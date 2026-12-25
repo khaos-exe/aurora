@@ -4,7 +4,7 @@ import { $, HOOKS, SHARED, camera, canvas, controls, down, flyTarget, haveGrid, 
 // then makes one slow arcing approach to tonight's view over the selected place.
 // Plays once per browser session, never with #nointro, and not at all with reduced motion.
 const body = document.body;
-const DESKTOP = window.innerWidth > 760;
+const DESKTOP = window.innerWidth >= 1000;
 let seen = false;
 try { seen = sessionStorage.getItem('aurora-intro') === '1'; } catch (e) {}
 const play = !reducedMotion && !seen && location.hash !== '#nointro';
@@ -62,6 +62,8 @@ if (play) {
     body.classList.remove('intro-hold');
     body.classList.add('intro-reveal', 'intro-tagfade');
     setTimeout(() => body.classList.remove('intro-tagfade'), 1800);
+    // Drop the entrance once it has played, so nothing it animated stays set on the sheet.
+    setTimeout(() => body.classList.remove('intro-reveal'), 2400);
   }
 
   function commit(lat, lon) {

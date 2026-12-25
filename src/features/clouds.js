@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { $, HOOKS, SHARED, isLive, reducedMotion, renderPlaces, scene, selected, sunDir, viewTime } from '../core.js';
+import { $, HOOKS, SHARED, SMALL, isLive, reducedMotion, renderPlaces, renderer, scene, selected, sunDir, viewTime } from '../core.js';
 
 // Cloud cover from the Open-Meteo weather forecast: a coarse global grid drawn as a soft cloud layer,
 // plus the hourly forecast for the selected place, used to say whether the sky will be clear enough.
@@ -134,7 +134,6 @@ SHARED.clouds = { coverAt, source: () => field ? { kind: field.src, fetched: fie
 
 const CLOUD_WORDS = [[12, 'Clear'], [35, 'Mostly clear'], [65, 'Partly cloudy'], [88, 'Mostly cloudy'], [101, 'Overcast']];
 const describe = c => CLOUD_WORDS.find(([max]) => c < max)[1];
-const pctText = c => Math.round(c / 5) * 5 + '% cloud';
 
 // Average cover at the place over a viewing window, sampled hourly.
 HOOKS.windowNote.push((w, place) => {
@@ -143,25 +142,24 @@ HOOKS.windowNote.push((w, place) => {
   for (let t = w.start; t <= Math.max(w.start, w.end - HOUR / 2); t += HOUR) { want++; const c = coverAt(place.lat, place.lon, t); if (c != null) { sum += c; got++; } }
   if (!got || got < want / 2) return null;
   const c = sum / got;
-  return describe(c) + ', ' + pctText(c) + (c >= 88 ? '. Unlikely to be visible' : c >= 65 ? '. You will need gaps' : '');
+  return c >= 88 ? { text: 'overcast', weight: 3 } : c >= 65 ? { text: 'mostly cloudy', weight: 3 } : c >= 35 ? { text: 'partly cloudy', weight: 1 } : { text: c < 12 ? 'clear skies' : 'mostly clear', weight: 0.8 };
 });
 
 // ---------- Text in the place spotlight ----------
 const skyRow = document.createElement('div');
-skyRow.className = 'fact'; skyRow.hidden = true;
-const skyLabel = document.createElement('dt'); skyLabel.textContent = 'Cloud';
+skyRow.className = 'fact fact-cloud'; skyRow.hidden = true;
+const skyLabel = document.createElement('dt');
+skyLabel.innerHTML = '<svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 15.5h8.2a3.3 3.3 0 0 0 .5-6.56 4.6 4.6 0 0 0-8.9-.9A3.75 3.75 0 0 0 6 15.5z"/></svg>';
+skyLabel.append('Cloud');
 const skyCell = document.createElement('dd');
 const skyValue = document.createElement('b');
-const skySrc = document.createElement('span');
-const skyMeter = document.createElement('i'); skyMeter.className = 'meter cloud'; skyMeter.setAttribute('aria-hidden', 'true');
-const skyFill = document.createElement('i'); skyMeter.append(skyFill);
-skyCell.append(skyValue, skySrc, skyMeter);
-skyRow.append(skyLabel, skyCell);
+skyCell.append(skyValue);
+const skySrc = document.createElement('dd'); skySrc.className = 'fact-note';
+skyRow.append(skyLabel, skyCell, skySrc);
 $('slot-spot').append(skyRow);
 
-// The method note under the viewing windows says cloud is not included; correct it while cloud data is in use.
-const fineNote = $('windows').parentElement.querySelector('.fine');
-const fineOriginal = fineNote ? fineNote.textContent : '';
+// The note under "About the data" says so when the cloud forecast is a saved copy.
+const cloudNote = $('cloudNote');
 
 function renderCloudText() {
   const t = viewTime();
@@ -170,19 +168,12 @@ function renderCloudText() {
   else {
     skyRow.hidden = false;
     skyValue.textContent = describe(c) + ', ' + Math.round(c) + '%';
-    skyValue.className = c >= 65 ? 'warn' : '';
-    skyFill.style.width = Math.round(c) + '%';
-    skySrc.textContent = (c >= 88 ? 'Likely to hide the aurora' : c >= 65 ? 'You will need gaps in the cloud' : c >= 35 ? 'Some of the sky is open' : 'Open sky') + (isLive() ? '' : ', at the time shown');
+    skyRow.classList.toggle('warn', c >= 65);
+    skySrc.textContent = (c >= 88 ? 'Likely to hide the aurora' : c >= 65 ? 'You will need gaps in the cloud' : '') + (isLive() ? '' : (c >= 65 ? ', at the time shown' : 'At the time shown'));
   }
-  if (!fineNote) return;
-  if (!field) { fineNote.textContent = fineOriginal; return; }
-  const link = document.createElement('a');
-  link.href = 'https://open-meteo.com/'; link.className = 'clouds-link'; link.target = '_blank'; link.rel = 'noopener'; link.textContent = 'Open-Meteo';
-  const saved = field.src === 'snapshot' ? ' (a saved copy from ' + field.fetched.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ', as this page cannot reach it live)' : '';
-  fineNote.replaceChildren(
-    'Worked out from NOAA\'s 3-day Kp forecast and 27-day outlook, how far this place sits from the magnetic pole, and when its sky is dark. Cloud comes from the ',
-    link,
-    ' weather forecast' + saved + ' for the first 3 days only. The cloud layer on the globe is that forecast on a coarse grid, not a satellite image.');
+  if (cloudNote) cloudNote.textContent = field && field.src === 'snapshot'
+    ? ', shown here from a copy saved on ' + field.fetched.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' because this page cannot reach it'
+    : '';
 }
 
 // ---------- The cloud layer ----------
@@ -191,23 +182,30 @@ const coverTex = new THREE.DataTexture(coverPixels, CG.nLon, CG.nLat, THREE.RGBA
 coverTex.magFilter = coverTex.minFilter = THREE.LinearFilter;
 coverTex.wrapS = THREE.RepeatWrapping;
 coverTex.needsUpdate = true;
-const cloudUniforms = {
-  cover: { value: coverTex }, sunDir: { value: sunDir }, opacity: { value: 0 }, drift: { value: 0 },
+// The cloud shapes change only with the hour shown, so they are painted into a map of the globe when that changes,
+// and each frame only has to light that map. (Working the shapes out for every pixel of every frame cost more
+// than everything else on the page put together.)
+const paintUniforms = {
+  cover: { value: coverTex }, drift: { value: 0 },
   geo: { value: new THREE.Vector4(CG.lat0, CG.dLat, CG.lon0, CG.dLon) }, size: { value: new THREE.Vector2(CG.nLon, CG.nLat) },
 };
-const cloudMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 64), new THREE.ShaderMaterial({
-  uniforms: cloudUniforms,
-  transparent: true, depthWrite: false,
-  vertexShader: `varying vec2 vUv; varying vec3 vN;
-    void main(){ vUv = uv; vN = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-  fragmentShader: `uniform sampler2D cover; uniform vec3 sunDir; uniform float opacity, drift; uniform vec4 geo; uniform vec2 size;
-    varying vec2 vUv; varying vec3 vN;
+const paintTarget = new THREE.WebGLRenderTarget(SMALL ? 1024 : 2048, SMALL ? 512 : 1024, {
+  depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping,
+});
+paintTarget.texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+const paintScene = new THREE.Scene(), paintCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+paintScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+  uniforms: paintUniforms, depthTest: false, depthWrite: false,
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+  fragmentShader: `uniform sampler2D cover; uniform float drift; uniform vec4 geo; uniform vec2 size; varying vec2 vUv;
     float hash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
     float noise(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
       return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
                  mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z); }
     void main(){
-      vec3 n = normalize(vN);
+      // where this point of the map sits on the globe
+      float around = vUv.x * 6.2831853, up = vUv.y * 3.1415927;
+      vec3 n = vec3(-cos(around) * sin(up), -cos(up), sin(around) * sin(up));
       // Cloud shapes: stretched along the latitude lines, slowly changing with the displayed hour.
       vec3 q = vec3(n.x, n.y * 1.7, n.z) * 5.0 + vec3(drift, 0.0, -drift * 0.6);
       vec3 w = vec3(noise(q * 0.7 + 11.0), noise(q * 0.7 + 23.0), noise(q * 0.7 + 37.0)) - 0.5;
@@ -224,15 +222,38 @@ const cloudMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 64), new THREE
       // Overcast is never a flat sheet: keep some texture inside it.
       dens = max(dens, smoothstep(0.86, 1.0, c) * (0.55 + 0.35 * smoothstep(0.35, 0.7, f)));
       dens *= 0.78 + 0.22 * fine;
-      if (dens < 0.01) discard;
+      // red: how thick the cloud is. green: how bright its top is.
+      gl_FragColor = vec4(dens, smoothstep(th, th + 0.3, f), 0.0, 1.0);
+    }`,
+})));
+let painted = false;
+function paint() {
+  const before = renderer.getRenderTarget();
+  renderer.setRenderTarget(paintTarget);
+  renderer.render(paintScene, paintCamera);
+  renderer.setRenderTarget(before);
+  painted = true;
+}
+
+const cloudUniforms = { painted: { value: paintTarget.texture }, sunDir: { value: sunDir }, opacity: { value: 0 } };
+const cloudMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 64), new THREE.ShaderMaterial({
+  uniforms: cloudUniforms,
+  transparent: true, depthWrite: false,
+  vertexShader: `varying vec2 vUv; varying vec3 vN;
+    void main(){ vUv = uv; vN = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: `uniform sampler2D painted; uniform vec3 sunDir; uniform float opacity; varying vec2 vUv; varying vec3 vN;
+    void main(){
+      vec4 cloud = texture2D(painted, vUv);
+      if (cloud.r < 0.01) discard;
+      vec3 n = normalize(vN);
       vec3 v = normalize(cameraPosition - n);
       float d = dot(n, sunDir);
       float day = smoothstep(-0.1, 0.2, d);
       // Held well below the bloom threshold, like the sunlit ice under it.
       float lit = 0.1 + 0.32 * pow(max(d, 0.0), 0.6);
-      vec3 col = mix(vec3(0.018, 0.023, 0.038), vec3(0.93, 0.95, 1.0) * lit * (0.7 + 0.5 * smoothstep(th, th + 0.3, f)), day);
+      vec3 col = mix(vec3(0.018, 0.023, 0.038), vec3(0.93, 0.95, 1.0) * lit * (0.7 + 0.5 * cloud.g), day);
       col += vec3(0.16, 0.07, 0.02) * exp(-pow((d - 0.02) / 0.06, 2.0)) * 0.5;
-      float a = dens * opacity * mix(0.38, 0.78, day) * smoothstep(0.0, 0.25, dot(n, v));
+      float a = cloud.r * opacity * mix(0.38, 0.78, day) * smoothstep(0.0, 0.25, dot(n, v));
       gl_FragColor = vec4(col, a);
       #include <colorspace_fragment>
     }`,
@@ -257,8 +278,9 @@ function drawCover() {
     coverPixels[k * 4] = Math.round(v); coverPixels[k * 4 + 3] = 255;
   }
   coverTex.needsUpdate = true;
-  cloudUniforms.drift.value = ((t / HOUR) % 2000) * 0.012;
+  paintUniforms.drift.value = ((t / HOUR) % 2000) * 0.012;
   cloudOutside = outside;
+  painted = false;
   applyVisible();
 }
 let cloudOutside = false;
@@ -267,7 +289,9 @@ let cloudOutside = false;
 let cloudsOn = true;
 try { cloudsOn = localStorage.getItem(TOGGLE_KEY) !== 'off'; } catch (e) {}
 const cloudBtn = document.createElement('button');
-cloudBtn.className = 'btn'; cloudBtn.type = 'button'; cloudBtn.textContent = 'Clouds'; cloudBtn.hidden = true;
+cloudBtn.className = 'tool'; cloudBtn.type = 'button'; cloudBtn.hidden = true;
+cloudBtn.setAttribute('aria-label', 'Show clouds'); cloudBtn.dataset.tip = 'Clouds';
+cloudBtn.innerHTML = '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 15.5h8.2a3.3 3.3 0 0 0 .5-6.56 4.6 4.6 0 0 0-8.9-.9A3.75 3.75 0 0 0 6 15.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
 cloudBtn.setAttribute('aria-pressed', String(cloudsOn));
 cloudBtn.addEventListener('click', () => {
   cloudsOn = !cloudsOn;
@@ -280,7 +304,10 @@ if (spinBtn && spinBtn.nextSibling) $('controls').insertBefore(cloudBtn, spinBtn
 
 let fadeGoal = 0;
 function fadeTo(goal) { fadeGoal = goal; if (reducedMotion) cloudUniforms.opacity.value = goal; applyVisible(); }
-function applyVisible() { cloudMesh.visible = !!field && !cloudOutside && (cloudUniforms.opacity.value > 0.001 || fadeGoal > 0); }
+function applyVisible() {
+  cloudMesh.visible = !!field && !cloudOutside && (cloudUniforms.opacity.value > 0.001 || fadeGoal > 0);
+  if (cloudMesh.visible && !painted) paint();
+}
 HOOKS.frame.push((s, dt) => {
   const o = cloudUniforms.opacity.value;
   if (o === fadeGoal) return;
